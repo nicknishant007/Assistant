@@ -10,4 +10,4 @@ def get_db():
         yield db
 
     finally:
-        db.close()
+        db.close() #delete the uncommited query so no need of rollback in the commit fuc

@@ -9,6 +9,7 @@ from agent.prompt.notionplanner_prompt import NOTIONPLANNER_PROMPT
 from tools.notiontool_registry import get_tool_descriptions
 from agent.call_llm import llm
 from agent.utils.messages import append_message
+from agent.utils.llm_content import message_content_to_text
 
 
 def build_chat_history(history):
@@ -70,7 +71,7 @@ def notion_planner_agent(
         ]
     )
 
-    content = response.content.strip()
+    content = message_content_to_text(response.content)
 
     # ==========================================
     # CLEAN JSON

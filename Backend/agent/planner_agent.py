@@ -8,6 +8,7 @@ from agent.state import AgentState
 from agent.prompt.planner_prompt import PLANNER_PROMPT
 from agent.call_llm import llm
 from agent.utils.messages import append_message
+from agent.utils.llm_content import message_content_to_text
 
 
 def build_chat_history(history):
@@ -57,7 +58,7 @@ def planner_agent(
         ]
     )
 
-    content = response.content.strip()
+    content = message_content_to_text(response.content)
 
     # Remove accidental code fences
     if content.startswith("```json"):

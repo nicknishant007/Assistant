@@ -97,4 +97,5 @@ def delete_conversation(db, conversation_id: str):
     db.query(AgentConversation).filter(
         AgentConversation.id == conversation_id
     ).delete()
-    db.commit()
+    db.commit() #see here we could have used the rollback
+                # but since we have use the db.close do it delete the uncommited query

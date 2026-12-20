@@ -9,6 +9,7 @@ from agent.prompt.calplanner_prompt import CALPLANNER_PROMPT
 from tools.caltool_registry import get_tool_descriptions
 from agent.call_llm import llm
 from agent.utils.messages import append_message
+from agent.utils.llm_content import message_content_to_text
 
 
 def build_chat_history(history):
@@ -46,7 +47,7 @@ def cal_planner_agent(
         ]
     )
 
-    content = response.content.strip()
+    content = message_content_to_text(response.content)
 
     if content.startswith("```json"):
 

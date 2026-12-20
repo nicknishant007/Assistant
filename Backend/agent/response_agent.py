@@ -3,6 +3,7 @@ from langsmith import traceable
 from agent.state import AgentState
 from agent.call_llm import llm
 from agent.utils.messages import append_message
+from agent.utils.llm_content import message_content_to_text
 
 
 @traceable(name="response_agent")
@@ -56,14 +57,12 @@ def response_agent(
     # EXTRACT CONTENT
     # ==========================================
 
-    content = (
-        response.content
-        if hasattr(response, "content")
-        else str(response)
+    content = message_content_to_text(
+        response.content if hasattr(response, "content") else str(response)
     )
 
     state.final_response = (
-        content.strip()
+        content
         if content
         else (
             "Sorry, I couldn't generate "
