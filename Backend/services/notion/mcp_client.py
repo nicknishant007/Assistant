@@ -1,6 +1,5 @@
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from mcp.shared.exceptions import MCPError as McpError  # mcp>=2.0 renamed this class
 
 import httpx
 
@@ -10,10 +9,12 @@ class NotionMCPClient:
     def __init__(self, notion_token: str):
         self.notion_token = notion_token
         self.url = "https://mcp.notion.com/mcp"
+        self.timeout = httpx.Timeout(30.0, connect=5.0)
 
     async def list_tools(self):
 
         async with httpx.AsyncClient(
+            timeout=self.timeout,
             headers={
                 "Authorization": f"Bearer {self.notion_token}",
                 "User-Agent": "NuroFlow-MCP-Client/1.0",
@@ -44,6 +45,7 @@ class NotionMCPClient:
     ):
 
         async with httpx.AsyncClient(
+            timeout=self.timeout,
             headers={
                 "Authorization": f"Bearer {self.notion_token}",
                 "User-Agent": "NuroFlow-MCP-Client/1.0",

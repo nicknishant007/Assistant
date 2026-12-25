@@ -1,8 +1,16 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     DATABASE_URL: str
+    ASYNC_DB_POOL_SIZE: int = Field(default=5, ge=1)
+    ASYNC_DB_MAX_OVERFLOW: int = Field(default=0, ge=0)
+    ASYNC_DB_POOL_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
+    REDIS_MAX_CONNECTIONS: int = Field(default=100, ge=1)
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = Field(default=2, gt=0)
+    CALENDAR_IO_MAX_CONCURRENCY: int = Field(default=16, ge=1)
+    CALENDAR_HTTP_TIMEOUT_SECONDS: float = Field(default=15, gt=0)
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int

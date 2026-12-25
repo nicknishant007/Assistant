@@ -1,7 +1,7 @@
 from tools.caltool_registry import TOOLS
 from agent.state import AgentState
+from utils.metrics import record_stage
 from langsmith import traceable
-
 
 def resolve(value, step_results):
 
@@ -36,13 +36,11 @@ def resolve(value, step_results):
 
 
 @traceable(name="executor_agent")
-def cal_executor_agent(
+async def cal_executor_agent(
     state: AgentState
 ) -> AgentState:
 
     workflow = state.workflow
-
-    print(workflow)
 
     # --------------------------------------------------
     # NO WORKFLOW
@@ -85,22 +83,11 @@ def cal_executor_agent(
     # RESOLVE PLACEHOLDERS
     # --------------------------------------------------
 
-    print("\n========== CALENDAR EXECUTOR ==========")
-    print("STEP ID:", step_id)
-    print("TOOL:", tool_name)
-    print("RAW PARAMS:", params)
-    print("STEP RESULTS:", state.step_results)
-
     try:
 
         resolved_params = resolve(
             params,
             state.step_results
-        )
-
-        print(
-            "RESOLVED PARAMS:",
-            resolved_params
         )
 
     except Exception as e:
@@ -166,11 +153,11 @@ def cal_executor_agent(
 
     try:
 
-        result = tool(
-            db=state.db,
-            user_id=state.user_id,
-            **resolved_params
-        )
+        with record_stage("tool_attempt", operation=tool_name):
+            result = await tool(
+                user_id=state.user_id,
+                **resolved_params
+            )
 
     except Exception as e:
 
@@ -220,9 +207,6 @@ def cal_executor_agent(
     # --------------------------------------------------
     # WORKFLOW FINISHED
     # --------------------------------------------------
-
-    print("TOOL:", tool)
-    print("RESULT:", result)
 
     state.next_step = "validator"
     state.next_agent = "validator"

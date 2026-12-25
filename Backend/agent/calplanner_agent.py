@@ -9,7 +9,7 @@ from agent.call_llm import llm
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
 from utils.metrics import record_stage
-
+from langsmith import traceable
 
 def build_chat_history(history):
 
@@ -39,12 +39,13 @@ def cal_planner_agent(
         )
     )
 
-    response = llm.invoke(
-        [
-            ("system", prompt),
-            ("user", state.user_query)
-        ]
-    )
+    with record_stage("model_attempt", operation="calendar_planner"):
+        response = llm.invoke(
+            [
+                ("system", prompt),
+                ("user", state.user_query)
+            ]
+        )
 
     content = message_content_to_text(response.content)
 

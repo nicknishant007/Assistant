@@ -8,18 +8,27 @@ from services.google_oauth import oauth
 from config.settings import settings
 from utils.security import create_access_token
 from services.user_service import (get_user_by_email,create_user)
-from dependencies.auth import get_current_user
 from database.models.user import User
 from fastapi.responses import JSONResponse
 from services.integration_service import create_or_update_integration
 from services.integration_service import get_google_integration
-from services.calendar_service import build_calendar_service
-from services.calendar_service import (get_events,create_event,delete_event,update_event,find_event_by_title)
+from services.async_calendar_service import (
+    create_event,
+    delete_event,
+    find_event_by_title,
+    get_events,
+    list_calendars,
+    update_event,
+)
 from schemas.calendar import CreateEventRequest, FindEventRequest
 from schemas.calendar import UpdateEventRequest
 from schemas.calendar import DeleteEventRequest
 from fastapi import Request
-
+from dependencies.auth import (
+    UserIdentity,
+    get_async_current_user,
+    get_current_user
+)
 router = APIRouter(
     prefix="/api/auth",
     tags=["auth"]
@@ -30,7 +39,6 @@ router = APIRouter(
 async def login_google(
     request: Request
 ):
-    print("SESSION BEFORE:", request.session)
     return await oauth.google.authorize_redirect(
         request,
         settings.GOOGLE_REDIRECT_URI,
@@ -44,7 +52,6 @@ async def callback_google(
     request: Request,
     db: Session = Depends(get_db)
 ):  
-    print("SESSION CALLBACK:",request.session)
     #google token
     token = await oauth.google.authorize_access_token(
         request
@@ -88,7 +95,6 @@ async def callback_google(
             "email": user.email
         }
     )
-    print("JWT Access Token:", access_token)
     #set cookies 
     response = JSONResponse(
         {
@@ -112,18 +118,18 @@ async def callback_google(
 #GET CURRENT USER
 @router.get("/me")
 async def get_me(
-    current_user: User=Depends(get_current_user)):#before running this endpoint, make sure to login with google and get the access token in the cookie 
-                                                   #(Depends(get_current_user) will extract the user from the access token in the cookie)
-    return{
-        "id":current_user.id,
-        "email":current_user.email,
-        "name":current_user.full_name
+    current_user: UserIdentity = Depends(get_async_current_user),
+):
+    return {
+        "id": current_user.id,
+        "email": current_user.email,
+        "name": current_user.full_name,
     }
 
 @router.get("/debug")
 async def debug(request: Request):
     return {
-        "cookies": request.cookies
+        "authenticated": bool(request.cookies.get("access_token"))
     }
 
 #LOGOUT
@@ -158,34 +164,16 @@ async def test_integration(
 #Build Google Calendar Service
 @router.get("/calendar/test")
 async def calendar_test(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    service = build_calendar_service(
-        db=db,
-        user_id=current_user.id
-    )
-
-    calendars = (
-        service.calendarList()
-        .list()
-        .execute()
-    )
-
-    return calendars
+    return await list_calendars(current_user.id)
 
 #Calender Events
 @router.get("/events")
 async def get_calendar_events(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-    
-    events = get_events(
-        db=db,
-        user_id=current_user.id
-    )
+    events = await get_events(user_id=current_user.id)
 
     return {
         "count": len(events),
@@ -195,12 +183,9 @@ async def get_calendar_events(
 @router.post("/events")
 async def create_calendar_event(
     payload: CreateEventRequest,
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-    
-    event = create_event(
-        db=db,
+    event = await create_event(
         user_id=current_user.id,
         title=payload.title,
         start_time=payload.start_time,
@@ -214,12 +199,10 @@ async def create_calendar_event(
 @router.post("/events/search")
 async def search_event(
     data: FindEventRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
 
-    return find_event_by_title(
-        db=db,
+    return await find_event_by_title(
         user_id=current_user.id,
         title=data.title,
         date=data.date,
@@ -231,12 +214,10 @@ async def search_event(
 @router.put("/events")
 async def update_calendar_event(
     data: UpdateEventRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
 
-    return update_event(
-        db=db,
+    return await update_event(
         user_id=current_user.id,
         event_id=data.event_id,
         title=data.title,
@@ -249,12 +230,10 @@ async def update_calendar_event(
 @router.delete("/events")
 async def delete_calendar_event(
     data: DeleteEventRequest,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
 
-    return delete_event(
-        db=db,
+    return await delete_event(
         user_id=current_user.id,
         event_id=data.event_id
     )

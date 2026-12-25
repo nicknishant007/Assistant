@@ -6,17 +6,12 @@ from fastapi import (
 )
 from datetime import datetime, timedelta
 from fastapi.responses import RedirectResponse
-from sqlalchemy.orm import Session
-from database.session import get_db
-from dependencies.auth import get_current_user
+from dependencies.auth import UserIdentity, get_async_current_user
 from config.settings import settings
 from services.integration_service import (
-    create_or_update_integration,
-    get_notion_integration,
-    disconnect_integration,
-)
-from services.notion.mcp_client import (
-    NotionMCPClient,
+    async_upsert_integration,
+    async_get_integration,
+    async_disconnect_integration,
 )
 from services.notion.oauth import (
     discover_mcp_oauth,
@@ -26,6 +21,7 @@ from services.notion.oauth import (
     build_authorization_url,
     exchange_code_for_tokens,
 )
+from services.notion.notion_service import _get_notion_client
 
 
 router = APIRouter(
@@ -66,7 +62,7 @@ def _oauth_cookie_options():
 @router.get("/login")
 async def login_notion(
     request: Request,
-    current_user=Depends(get_current_user),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Start the hosted Notion MCP OAuth flow.
@@ -207,8 +203,7 @@ async def login_notion(
 @router.get("/callback")
 async def callback_notion(
     request: Request,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Complete the Notion MCP OAuth flow.
@@ -422,8 +417,7 @@ async def callback_notion(
     # -----------------------------------------------------
 
     try:
-        create_or_update_integration(
-                db=db,
+        await async_upsert_integration(
                 user_id=current_user.id,
                 provider="notion",
                 access_token=notion_access_token,
@@ -478,17 +472,13 @@ async def callback_notion(
 
 @router.get("/connection")
 async def notion_connection(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Return the current user's Notion connection state.
     """
 
-    integration = get_notion_integration(
-        db=db,
-        user_id=current_user.id,
-    )
+    integration = await async_get_integration(current_user.id, "notion")
 
     if not integration:
 
@@ -509,17 +499,13 @@ async def notion_connection(
 
 @router.post("/disconnect")
 async def disconnect_notion(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Disconnect the current user's Notion integration.
     """
 
-    integration = get_notion_integration(
-        db=db,
-        user_id=current_user.id,
-    )
+    integration = await async_get_integration(current_user.id, "notion")
 
     if (
         not integration
@@ -531,11 +517,7 @@ async def disconnect_notion(
             "provider": "notion",
         }
 
-    disconnect_integration(
-        db=db,
-        user_id=current_user.id,
-        provider="notion",
-    )
+    await async_disconnect_integration(current_user.id, "notion")
 
     return {
         "connected": False,
@@ -549,41 +531,16 @@ async def disconnect_notion(
 
 @router.get("/tools")
 async def list_notion_tools(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     List tools available from the hosted Notion MCP.
     """
 
-    integration = get_notion_integration(
-        db=db,
-        user_id=current_user.id,
-    )
-
-    if not integration:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion is not connected."
-            ),
-        )
-
-    if not integration.connected:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion integration is disconnected."
-            ),
-        )
-
-    client = NotionMCPClient(
-        notion_token=(
-            integration.access_token
-        )
-    )
+    try:
+        client = await _get_notion_client(current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
     result = await client.list_tools()
 
@@ -626,41 +583,16 @@ async def list_notion_tools(
 
 @router.get("/test-tool-access")
 async def test_tool_access(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Directly test the notion-get-tool-access MCP tool.
     """
 
-    integration = get_notion_integration(
-        db=db,
-        user_id=current_user.id,
-    )
-
-    if not integration:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion is not connected."
-            ),
-        )
-
-    if not integration.connected:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion integration is disconnected."
-            ),
-        )
-
-    client = NotionMCPClient(
-        notion_token=(
-            integration.access_token
-        )
-    )
+    try:
+        client = await _get_notion_client(current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
     result = await client.call_tool(
         tool_name=(
@@ -687,41 +619,16 @@ async def test_tool_access(
 
 @router.get("/test-search")
 async def test_notion_search(
-    current_user=Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
     """
     Directly test the notion-search MCP tool.
     """
 
-    integration = get_notion_integration(
-        db=db,
-        user_id=current_user.id,
-    )
-
-    if not integration:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion is not connected."
-            ),
-        )
-
-    if not integration.connected:
-
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Notion integration is disconnected."
-            ),
-        )
-
-    client = NotionMCPClient(
-        notion_token=(
-            integration.access_token
-        )
-    )
+    try:
+        client = await _get_notion_client(current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
     result = await client.call_tool(
         tool_name="notion-search",
@@ -740,5 +647,3 @@ async def test_notion_search(
     return {
         "result": str(result)
     }
-
-    

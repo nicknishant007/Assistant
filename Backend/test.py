@@ -60,26 +60,7 @@ def main():
         ),
     )
 
-    print("\n")
-    print("=" * 90)
-    print("NOTION PLANNER LLM TEST")
-    print("=" * 90)
-    print("USER QUERY:")
-    print(user_query)
-
-    print("\n")
-    print("=" * 90)
-    print("SYSTEM PROMPT")
-    print("=" * 90)
-    print(prompt)
-
-    # --------------------------------------------------
-    # RAW LLM CALL
-    # --------------------------------------------------
-    print("\n")
-    print("=" * 90)
-    print("CALLING LLM...")
-    print("=" * 90)
+    print("Calling the Notion planner model...")
 
     try:
         response = llm.invoke(
@@ -90,63 +71,10 @@ def main():
         )
 
     except Exception as exc:
-        print("\nLLM CALL FAILED")
-        print("TYPE:", type(exc).__name__)
-        print("ERROR:", repr(exc))
+        print("LLM call failed; error type:", type(exc).__name__)
         raise
 
-    # --------------------------------------------------
-    # FULL LLM RESPONSE OBJECT
-    # --------------------------------------------------
-    print("\n")
-    print("=" * 90)
-    print("FULL LLM RESPONSE OBJECT")
-    print("=" * 90)
-    print(response)
-
-    # --------------------------------------------------
-    # RAW CONTENT
-    # --------------------------------------------------
     content = response.content
-
-    print("\n")
-    print("=" * 90)
-    print("RAW RESPONSE.CONTENT")
-    print("=" * 90)
-    print(repr(content))
-
-    print("\n")
-    print("=" * 90)
-    print("RESPONSE.CONTENT (NORMAL)")
-    print("=" * 90)
-    print(content)
-
-    # --------------------------------------------------
-    # RESPONSE METADATA
-    # --------------------------------------------------
-    print("\n")
-    print("=" * 90)
-    print("RESPONSE METADATA")
-    print("=" * 90)
-    print(response.response_metadata)
-
-    print("\n")
-    print("=" * 90)
-    print("ADDITIONAL KWARGS")
-    print("=" * 90)
-    print(response.additional_kwargs)
-
-    print("\n")
-    print("=" * 90)
-    print("USAGE METADATA")
-    print("=" * 90)
-    print(getattr(response, "usage_metadata", None))
-
-    print("\n")
-    print("=" * 90)
-    print("TOOL CALLS")
-    print("=" * 90)
-    print(getattr(response, "tool_calls", None))
 
     # --------------------------------------------------
     # TRY THE SAME JSON CLEANUP/PARSE AS THE REAL AGENT
@@ -168,49 +96,15 @@ def main():
             .strip()
         )
 
-    print("\n")
-    print("=" * 90)
-    print("CLEANED CONTENT USED FOR JSON PARSING")
-    print("=" * 90)
-    print(repr(cleaned_content))
-
-    print("\n")
-    print("=" * 90)
-    print("PARSED JSON")
-    print("=" * 90)
-
     try:
         result = json.loads(cleaned_content)
-        print(json.dumps(result, indent=2, ensure_ascii=False))
-
-        print("\n")
-        print("=" * 90)
-        print("WORKFLOW SUMMARY")
-        print("=" * 90)
-
         workflow = result.get("workflow", [])
-
+        print("Planner response parsed successfully.")
         print("workflow steps:", len(workflow))
         print("approval_required:", result.get("approval_required"))
-        print("approval_message:", result.get("approval_message"))
-        print("pending_question:", result.get("pending_question"))
-
-        for index, step in enumerate(workflow, start=1):
-            print(f"\nSTEP {index}")
-            print("id:", step.get("id"))
-            print("tool:", step.get("tool"))
-            print(
-                "params:",
-                json.dumps(
-                    step.get("params", {}),
-                    indent=2,
-                    ensure_ascii=False,
-                ),
-            )
 
     except json.JSONDecodeError as exc:
-        print("JSON PARSE FAILED")
-        print("ERROR:", repr(exc))
+        print("Planner response was not valid JSON; error type:", type(exc).__name__)
 
 
 if __name__ == "__main__":

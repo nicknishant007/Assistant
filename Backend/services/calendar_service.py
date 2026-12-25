@@ -1,7 +1,10 @@
+import logging
+
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
-from traceback import print_exc
+from google_auth_httplib2 import AuthorizedHttp
+import httplib2
 from config.settings import settings
 
 from services.integration_service import (get_google_integration)
@@ -12,6 +15,20 @@ from services.cache_service import (
 )
 from datetime import datetime,timezone,timedelta
 from utils.date_resolver import resolve_day_name,resolve_day_of_month
+
+logger = logging.getLogger(__name__)
+
+
+class _CalendarRefreshRequest(Request):
+    def __call__(self, url, method="GET", body=None, headers=None, timeout=120, **kwargs):
+        return super().__call__(
+            url,
+            method=method,
+            body=body,
+            headers=headers,
+            timeout=settings.CALENDAR_HTTP_TIMEOUT_SECONDS,
+            **kwargs,
+        )
 
 def build_calendar_service(
     db,
@@ -28,9 +45,13 @@ def build_calendar_service(
             "Google Calendar not connected"
         )
 
+    access_token = integration.access_token
+    refresh_token = integration.refresh_token
+    db.rollback()
+
     credentials = Credentials(
-        token=integration.access_token,
-        refresh_token=integration.refresh_token,
+        token=access_token,
+        refresh_token=refresh_token,
         token_uri="https://oauth2.googleapis.com/token",
         client_id=settings.GOOGLE_CLIENT_ID,
         client_secret=settings.GOOGLE_CLIENT_SECRET
@@ -39,17 +60,30 @@ def build_calendar_service(
     # Refresh expired token
     if credentials.expired and credentials.refresh_token:
 
-        credentials.refresh(Request())
+        credentials.refresh(_CalendarRefreshRequest())
 
-        integration.access_token = credentials.token
+        # Persist only after the provider refresh completes. The earlier
+        # integration read was rolled back so no connection stayed checked
+        # out during network work.
+        refreshed_integration = get_google_integration(
+            db=db,
+            user_id=user_id,
+        )
+        if refreshed_integration is not None:
+            refreshed_integration.access_token = credentials.token
+            refreshed_integration.refresh_token = credentials.refresh_token
+            db.commit()
+        else:
+            db.rollback()
 
-        db.commit()
-        db.refresh(integration)
-
+    authorized_http = AuthorizedHttp(
+        credentials,
+        http=httplib2.Http(timeout=settings.CALENDAR_HTTP_TIMEOUT_SECONDS),
+    )
     service = build(
         "calendar",
         "v3",
-        credentials=credentials,
+        http=authorized_http,
         static_discovery=True,
         cache_discovery=False
     )
@@ -62,8 +96,6 @@ def fetch_events_live(
     user_id: str,
     max_results: int = 100
 ):
-    print(f"[GOOGLE API] Fetching events for user={user_id}")
-
     service = build_calendar_service(
         db=db,
         user_id=user_id
@@ -93,15 +125,7 @@ def get_events(
     cached = get_cached_events(user_id)
 
     if cached is not None:
-        print(
-            f"[REDIS HIT] user={user_id} "
-            f"events={len(cached)}"
-        )
         return cached[:max_results]
-
-    print(
-        f"[REDIS MISS] user={user_id}"
-    )
 
     events = fetch_events_live(
         db=db,
@@ -114,11 +138,6 @@ def get_events(
         events=events
     )
 
-    print(
-        f"[REDIS SET] user={user_id} "
-        f"events={len(events)}"
-    )
-
     return events
 
 ##creat event  
@@ -127,7 +146,8 @@ def create_event(
     user_id: str,
     title: str,
     start_time: str,
-    end_time: str
+    end_time: str,
+    refresh_cache: bool = True,
 ):
     
     service = build_calendar_service(
@@ -162,7 +182,8 @@ def create_event(
 
     # Refresh cache so the very next read (validator step, frontend
     # poll, next chat turn) sees this event without hitting Google.
-    refresh_events_cache(db=db, user_id=user_id)
+    if refresh_cache:
+        refresh_events_cache(db=db, user_id=user_id)
 
     return {
         "success":True,
@@ -176,7 +197,8 @@ def update_event(
     event_id: str,
     title: str,
     start_time: str,
-    end_time: str
+    end_time: str,
+    refresh_cache: bool = True,
 ):
 
     service = build_calendar_service(
@@ -200,13 +222,6 @@ def update_event(
             "timeZone": "Asia/Kolkata"
         }
     }
-    print("UPDATE EVENT CALLED")
-    print("event_id =", event_id)
-    print("start_time =", start_time)
-    print("end_time =", end_time)
-
-    
-
     try:
         updated_event = (
             service.events()
@@ -218,18 +233,19 @@ def update_event(
             .execute()
         )
 
-    except Exception as e:
-        print("UPDATE FAILED")
-        print(type(e))
-        print(e)
-        print_exc()
+    except Exception as exc:
+        logger.warning(
+            "calendar_event_update_failed error_type=%s",
+            type(exc).__name__,
+        )
         raise
 
    
    
     # Refresh cache — reschedule changed the data, next find/get must
     # not read the stale pre-reschedule version.
-    refresh_events_cache(db=db, user_id=user_id)
+    if refresh_cache:
+        refresh_events_cache(db=db, user_id=user_id)
 
     return{
         "success":True,
@@ -240,7 +256,8 @@ def update_event(
 def delete_event(
     db,
     user_id: str,
-    event_id: str
+    event_id: str,
+    refresh_cache: bool = True,
 ):
 
     service = build_calendar_service(
@@ -255,7 +272,8 @@ def delete_event(
 
     # Refresh cache — deleted event must not still show up in the
     # cached list for the next 4 minutes.
-    refresh_events_cache(db=db, user_id=user_id)
+    if refresh_cache:
+        refresh_events_cache(db=db, user_id=user_id)
 
     return {
         "success":True,
@@ -335,7 +353,8 @@ def find_event_by_title(
     user_id: str,
     title: str,
     date: str | None = None,
-    day: str | None = None
+    day: str | None = None,
+    events: list | None = None,
 ):
 
     if not title.strip():
@@ -358,11 +377,12 @@ def find_event_by_title(
             .strip()
         )
 
-    events = get_events(
-        db=db,
-        user_id=user_id,
-        max_results=100
-    )
+    if events is None:
+        events = get_events(
+            db=db,
+            user_id=user_id,
+            max_results=100
+        )
 
     query = (
         title.lower()

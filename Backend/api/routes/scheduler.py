@@ -1,145 +1,94 @@
-from fastapi import APIRouter
-from fastapi import Depends
-from sqlalchemy.orm import Session
-
-from database.session import get_db
 from datetime import datetime
 
-from schemas.scheduler import (
-    ScheduleTaskRequest,
-    RescheduleTaskRequest
-)
+from fastapi import APIRouter, Depends
 
-from services.scheduler_service import (
-    schedule_task_fixed_time,
-    reschedule_event,
+from dependencies.auth import UserIdentity, get_async_current_user
+from schemas.scheduler import ScheduleTaskRequest, RescheduleTaskRequest
+from services.async_scheduler_service import (
+    delete_task,
     find_free_slots,
     find_next_available_day,
-    delete_task
+    reschedule_event,
+    schedule_task_fixed_time,
 )
+from services.preference_service import async_get_user_preferences
 
-from dependencies.auth import get_current_user
 
-from services.preference_service import (
-    get_user_preferences
-)
-
-router = APIRouter(
-    prefix="/scheduler",
-    tags=["Scheduler"]
-)
+router = APIRouter(prefix="/scheduler", tags=["Scheduler"])
 
 
 @router.get("/preferences")
-def get_preferences(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+async def get_preferences(
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    return get_user_preferences(
-        db,
-        current_user.id
-    )
+    return await async_get_user_preferences(current_user.id)
 
 
-# FREE SLOTS
 @router.get("/free-slots")
-def get_free_slots(
-    date:str,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+async def get_free_slots(
+    date: str,
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    slots = find_free_slots(
-        db=db,
+    slots = await find_free_slots(
         user_id=current_user.id,
-        date=date
+        date=date,
     )
-
-    return {
-        "free_slots": slots
-    }
+    return {"free_slots": slots}
 
 
-# NEXT AVAILABLE DAY
 @router.get("/next-available")
-def next_available_day(
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+async def next_available_day(
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    result = find_next_available_day(
-        db=db,
+    return await find_next_available_day(
         user_id=current_user.id,
         start_date=datetime.now(),
-        duration_minutes=120
+        duration_minutes=120,
     )
 
-    return result
 
-
-# SCHEDULE TASK
 @router.post("/task")
-def schedule_new_task(
+async def schedule_new_task(
     request: ScheduleTaskRequest,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    event = schedule_task_fixed_time(
-        db=db,
+    event = await schedule_task_fixed_time(
         user_id=current_user.id,
         title=request.title,
         start_datetime=request.start_datetime,
-        duration_minutes=request.duration_minutes
+        duration_minutes=request.duration_minutes,
     )
-
     if not event:
-        return {
-            "message": "No free slot found"
-        }
-
+        return {"message": "No free slot found"}
     return event
 
 
-# RESCHEDULE TASK
 @router.post("/reschedule")
-def reschedule_existing_task(
+async def reschedule_existing_task(
     request: RescheduleTaskRequest,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
+    current_user: UserIdentity = Depends(get_async_current_user),
 ):
-
-    event = reschedule_event(
-        db=db,
+    event = await reschedule_event(
         user_id=current_user.id,
         event_id=request.event_id,
         title=request.title,
-
         date=request.date,
         start_time=request.start_time,
         end_time=request.end_time,
-
         start_datetime=request.start_datetime,
-        end_datetime=request.end_datetime
+        end_datetime=request.end_datetime,
     )
-
     if not event:
-        return {
-            "message": "No available slot found"
-        }
-
+        return {"message": "No available slot found"}
     return event
 
-@router.delete("/event/{event_id}")
-def delete_existing_event(
-    event_id: str,
-    db: Session = Depends(get_db),
-    current_user=Depends(get_current_user)
-):
 
-    return delete_task(
-        db=db,
+@router.delete("/event/{event_id}")
+async def delete_existing_event(
+    event_id: str,
+    current_user: UserIdentity = Depends(get_async_current_user),
+):
+    return await delete_task(
         user_id=current_user.id,
-        event_id=event_id
+        event_id=event_id,
     )

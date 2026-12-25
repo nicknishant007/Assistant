@@ -1,5 +1,7 @@
 import json
+import logging
 import redis
+from contextlib import asynccontextmanager
 
 from config.settings import settings
 
@@ -9,16 +11,107 @@ from config.settings import settings
 
 redis_client = redis.from_url(
     settings.REDIS_URL,
-    decode_responses=True
+    decode_responses=True,
+    max_connections=settings.REDIS_MAX_CONNECTIONS,
+    socket_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
+    socket_connect_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
 )
+logger = logging.getLogger(__name__)
+async_redis_client = None
 
 DEFAULT_TTL_SECONDS = 240
 
-try:
-    print(f"[REDIS] PING: {redis_client.ping()}")
-    print(f"[REDIS] VERSION: {redis_client.info()['redis_version']}")
-except Exception as e:
-    print(f"[REDIS ERROR] Connection failed: {e}")
+
+async def open_async_redis():
+    """Create the process-wide async Redis client without probing at import."""
+    global async_redis_client
+    from redis.asyncio import Redis
+
+    if async_redis_client is None:
+        async_redis_client = Redis.from_url(
+            settings.REDIS_URL,
+            decode_responses=True,
+            max_connections=settings.REDIS_MAX_CONNECTIONS,
+            socket_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
+            socket_connect_timeout=settings.REDIS_SOCKET_TIMEOUT_SECONDS,
+        )
+    return async_redis_client
+
+
+def get_async_redis():
+    if async_redis_client is None:
+        raise RuntimeError("Async Redis client is not initialized")
+    return async_redis_client
+
+
+async def close_async_redis():
+    global async_redis_client
+    client, async_redis_client = async_redis_client, None
+    try:
+        if client is not None:
+            await client.aclose()
+    finally:
+        redis_client.close()
+
+
+async def async_get_cached_events(user_id: str):
+    try:
+        raw = await get_async_redis().get(_events_key(user_id))
+        return None if raw is None else json.loads(raw)
+    except Exception as exc:
+        logger.warning("redis_async_get_failed error_type=%s", type(exc).__name__)
+        return None
+
+
+async def async_set_cached_events(
+    user_id: str,
+    events: list,
+    ttl: int = DEFAULT_TTL_SECONDS,
+):
+    try:
+        await get_async_redis().set(
+            _events_key(user_id),
+            json.dumps(events),
+            ex=ttl,
+        )
+    except Exception as exc:
+        logger.warning("redis_async_set_failed error_type=%s", type(exc).__name__)
+
+
+async def async_invalidate_events_cache(user_id: str):
+    try:
+        await get_async_redis().delete(_events_key(user_id))
+    except Exception as exc:
+        logger.warning("redis_async_invalidate_failed error_type=%s", type(exc).__name__)
+
+
+@asynccontextmanager
+async def calendar_events_lock(user_id: str):
+    """Coordinate cache fills and mutations across API workers when Redis is up."""
+    lock = None
+    acquired = False
+    try:
+        lock = get_async_redis().lock(
+            f"calendar:events:lock:{user_id}",
+            timeout=45,
+            blocking_timeout=5,
+        )
+        acquired = await lock.acquire()
+    except Exception as exc:
+        lock = None
+        logger.warning("redis_calendar_lock_failed error_type=%s", type(exc).__name__)
+
+    if lock is not None and not acquired:
+        raise TimeoutError("Timed out waiting for a Calendar operation lock")
+
+    try:
+        yield acquired
+    finally:
+        if acquired and lock is not None:
+            try:
+                await lock.release()
+            except Exception as exc:
+                logger.warning("redis_calendar_unlock_failed error_type=%s", type(exc).__name__)
 
 
 # --------------------------------------------------
@@ -43,15 +136,15 @@ def get_cached_events(user_id: str):
         raw = redis_client.get(key)
 
         if raw is None:
-            print(f"[REDIS MISS] key={key}")
             return None
-
-        print(f"[REDIS HIT] key={key}")
 
         return json.loads(raw)
 
-    except Exception as e:
-        print(f"[REDIS ERROR] get failed: {e}")
+    except Exception as exc:
+        logger.warning(
+            "redis_get_failed error_type=%s",
+            type(exc).__name__,
+        )
         return None
 
 
@@ -77,14 +170,11 @@ def set_cached_events(
             ex=ttl
         )
 
-        print(
-            f"[REDIS SET] key={key} "
-            f"events={len(events)} "
-            f"ttl={ttl}s"
+    except Exception as exc:
+        logger.warning(
+            "redis_set_failed error_type=%s",
+            type(exc).__name__,
         )
-
-    except Exception as e:
-        print(f"[REDIS ERROR] set failed: {e}")
 
 
 # --------------------------------------------------
@@ -99,15 +189,13 @@ def invalidate_events_cache(user_id: str):
     try:
         key = _events_key(user_id)
 
-        deleted = redis_client.delete(key)
+        redis_client.delete(key)
 
-        print(
-            f"[REDIS INVALIDATE] key={key} "
-            f"deleted={deleted}"
+    except Exception as exc:
+        logger.warning(
+            "redis_invalidate_failed error_type=%s",
+            type(exc).__name__,
         )
-
-    except Exception as e:
-        print(f"[REDIS ERROR] invalidate failed: {e}")
 
 
 # --------------------------------------------------
@@ -124,11 +212,6 @@ def refresh_events_cache(db, user_id: str):
     invalidate_events_cache(user_id)
 
     try:
-        print(
-            f"[REDIS REFRESH] Fetching fresh events "
-            f"for user={user_id}"
-        )
-
         fresh_events = fetch_events_live(
             db=db,
             user_id=user_id
@@ -139,13 +222,11 @@ def refresh_events_cache(db, user_id: str):
             events=fresh_events
         )
 
-        print(
-            f"[REDIS REFRESH SUCCESS] "
-            f"events={len(fresh_events)}"
-        )
-
         return fresh_events
 
-    except Exception as e:
-        print(f"[REDIS ERROR] refresh fetch failed: {e}")
+    except Exception as exc:
+        logger.warning(
+            "redis_refresh_failed error_type=%s",
+            type(exc).__name__,
+        )
         return None

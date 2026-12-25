@@ -1,4 +1,5 @@
 from sqlalchemy.orm import Session
+from sqlalchemy import select
 from database.models.user_preference import UserPreference
 
 
@@ -62,3 +63,22 @@ def update_user_preferences(
     db.refresh(preferences)
 
     return preferences
+
+
+async def async_get_user_preferences(user_id: str) -> dict | None:
+    from database.session import async_session_scope
+
+    async with async_session_scope() as db:
+        row = await db.scalar(
+            select(UserPreference).where(UserPreference.user_id == user_id)
+        )
+        if row is None:
+            return None
+        return {
+            "id": row.id,
+            "user_id": row.user_id,
+            "wake_time": row.wake_time,
+            "sleep_time": row.sleep_time,
+            "work_start_time": row.work_start_time,
+            "focus_duration": row.focus_duration,
+        }

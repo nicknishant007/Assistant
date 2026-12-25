@@ -2,7 +2,9 @@ import json
 import re
 from tools.notiontool_registry import TOOLS
 from agent.state import AgentState
+from utils.metrics import record_stage
 from langsmith import traceable
+
 
 
 # ============================================================
@@ -120,7 +122,7 @@ def resolve(
 # ============================================================
 
 @traceable(name="notion_executor_agent")
-def notion_executor_agent(
+async def notion_executor_agent(
     state: AgentState,
 ) -> AgentState:
 
@@ -142,9 +144,6 @@ def notion_executor_agent(
 
             except json.JSONDecodeError:
                 pass
-    print("\nWORKFLOW:")
-    print(workflow)
-
     # --------------------------------------------------------
     # NO WORKFLOW
     # --------------------------------------------------------
@@ -189,14 +188,6 @@ def notion_executor_agent(
         {},
     )
 
-    print(
-        "\n========== NOTION EXECUTOR =========="
-    )
-    print("STEP ID:", step_id)
-    print("TOOL:", tool_name)
-    print("RAW PARAMS:", params)
-    print("STEP RESULTS:", state.step_results)
-
     # --------------------------------------------------------
     # RESOLVE PARAMETERS
     # --------------------------------------------------------
@@ -208,18 +199,7 @@ def notion_executor_agent(
             state.step_results,
         )
 
-        print(
-            "RESOLVED PARAMS:",
-            resolved_params,
-        )
-
     except Exception as e:
-
-        print(
-            "\n[NOTION PARAMETER ERROR]",
-            repr(e),
-        )
-
         state.error = (
             f"Parameter resolution failed: {str(e)}"
         )
@@ -286,31 +266,13 @@ def notion_executor_agent(
 
     try:
 
-        result = tool(
-            db=state.db,
-            user_id=state.user_id,
-            **resolved_params,
-        )
+        with record_stage("tool_attempt", operation=tool_name):
+            result = await tool(
+                user_id=state.user_id,
+                **resolved_params,
+            )
 
     except Exception as e:
-
-        print(
-            "\n========== NOTION TOOL ERROR =========="
-        )
-        print("STEP ID:", step_id)
-        print("TOOL:", tool_name)
-        print(
-            "ERROR TYPE:",
-            type(e).__name__,
-        )
-        print(
-            "ERROR:",
-            repr(e),
-        )
-
-        import traceback
-
-        traceback.print_exc()
 
         state.error = str(e)
 
@@ -337,14 +299,6 @@ def notion_executor_agent(
 
         except json.JSONDecodeError:
             pass
-
-    print(
-        "\n========== NOTION TOOL RESULT =========="
-    )
-    print("STEP ID:", step_id)
-    print("TOOL:", tool_name)
-    print("RESULT TYPE:", type(result).__name__)
-    print("RESULT:", result)
 
     state.step_results[
         step_id

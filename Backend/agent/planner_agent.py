@@ -1,7 +1,6 @@
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
 from langsmith import traceable
 
 from agent.state import AgentState
@@ -9,6 +8,7 @@ from agent.prompt.planner_prompt import PLANNER_PROMPT
 from agent.call_llm import llm
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
+from utils.metrics import record_stage
 
 
 def build_chat_history(history):
@@ -51,12 +51,13 @@ def planner_agent(
     # CALL LLM
     # ==========================================
 
-    response = llm.invoke(
-        [
-            ("system", prompt),
-            ("user", state.user_query)
-        ]
-    )
+    with record_stage("model_attempt", operation="general_planner"):
+        response = llm.invoke(
+            [
+                ("system", prompt),
+                ("user", state.user_query)
+            ]
+        )
 
     content = message_content_to_text(response.content)
 

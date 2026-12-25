@@ -11,6 +11,7 @@ redis
 httpx
 google-api-python-client
 google-auth
+google-auth-httplib2
 google-auth-oauthlib
 authlib
 python-jose[cryptography]
@@ -22,3 +23,5 @@ langsmith
 langchain-google-genai
 mcp
 psycopg
+psutil
+asyncpg

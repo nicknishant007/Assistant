@@ -6,7 +6,6 @@ class AgentState(BaseModel):
 
     # USER / SESSION
     user_id: Optional[str] = None
-    db: Any = None
     conversation_id: Optional[str] = None
     user_query: str
     conversation_history: list[dict] = (Field(default_factory=list))
