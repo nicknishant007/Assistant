@@ -2,14 +2,13 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from langsmith import traceable
-
 from agent.state import AgentState
 from agent.prompt.calplanner_prompt import CALPLANNER_PROMPT
 from tools.caltool_registry import get_tool_descriptions
 from agent.call_llm import llm
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
+from utils.metrics import record_stage
 
 
 def build_chat_history(history):
