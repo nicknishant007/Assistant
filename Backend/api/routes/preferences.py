@@ -1,14 +1,20 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException
 
-from database.session import get_db
-from dependencies.auth import get_current_user
-from database.models.user import User
-from schemas.preference import PreferencesResponse, PreferencesUpdateRequest
-from services.preference_service import (
-    get_or_create_user_preferences,
-    update_user_preferences
+from dependencies.auth import (
+    UserIdentity,
+    get_async_current_user
 )
+
+from schemas.preference import (
+    PreferencesResponse,
+    PreferencesUpdateRequest
+)
+
+from services.preference_service import (
+    async_get_or_create_user_preferences,
+    async_update_user_preferences
+)
+
 
 router = APIRouter(
     prefix="/api/preferences",
@@ -16,25 +22,52 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=PreferencesResponse)
-def get_preferences(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    return get_or_create_user_preferences(db, current_user.id)
+# ==========================================
+# GET PREFERENCES
+# ==========================================
 
+@router.get("", response_model=PreferencesResponse)
+async def get_preferences(
+    current_user: UserIdentity = Depends(
+        get_async_current_user
+    )
+):
+
+    try:
+        return await async_get_or_create_user_preferences(
+            user_id=current_user.id
+        )
+
+    except LookupError:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        ) from None
+
+
+# ==========================================
+# UPDATE PREFERENCES
+# ==========================================
 
 @router.put("", response_model=PreferencesResponse)
-def update_preferences(
+async def update_preferences(
     data: PreferencesUpdateRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
-):
-    return update_user_preferences(
-        db=db,
-        user_id=current_user.id,
-        wake_time=data.wake_time,
-        sleep_time=data.sleep_time,
-        work_start_time=data.work_start_time,
-        focus_duration=data.focus_duration
+    current_user: UserIdentity = Depends(
+        get_async_current_user
     )
+):
+
+    try:
+        return await async_update_user_preferences(
+            user_id=current_user.id,
+            wake_time=data.wake_time,
+            sleep_time=data.sleep_time,
+            work_start_time=data.work_start_time,
+            focus_duration=data.focus_duration
+        )
+
+    except LookupError:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        ) from None

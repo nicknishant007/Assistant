@@ -1,11 +1,20 @@
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException
 
-from database.session import get_db
-from dependencies.auth import get_current_user
-from database.models.user import User
-from schemas.user import UserProfileResponse, UserProfileUpdateRequest
-from services.user_service import update_user
+from dependencies.auth import (
+    UserIdentity,
+    get_async_current_user
+)
+
+from schemas.user import (
+    UserProfileResponse,
+    UserProfileUpdateRequest
+)
+
+from services.user_service import (
+    async_get_user_profile,
+    async_update_user
+)
+
 
 router = APIRouter(
     prefix="/api/profile",
@@ -13,22 +22,52 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=UserProfileResponse)
-def get_profile(
-    current_user: User = Depends(get_current_user)
-):
-    return current_user
+# ==========================================
+# GET PROFILE
+# ==========================================
 
+@router.get("", response_model=UserProfileResponse)
+async def get_profile(
+    current_user: UserIdentity = Depends(
+        get_async_current_user
+    )
+):
+
+    profile = await async_get_user_profile(
+        user_id=current_user.id
+    )
+
+    if profile is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    return profile
+
+
+# ==========================================
+# UPDATE PROFILE
+# ==========================================
 
 @router.put("", response_model=UserProfileResponse)
-def update_profile(
+async def update_profile(
     data: UserProfileUpdateRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user)
+    current_user: UserIdentity = Depends(
+        get_async_current_user
+    )
 ):
-    return update_user(
-        db=db,
-        user=current_user,
+
+    profile = await async_update_user(
+        user_id=current_user.id,
         full_name=data.full_name,
         profile_picture=data.profile_picture
     )
+
+    if profile is None:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found"
+        )
+
+    return profile

@@ -5,7 +5,7 @@ from langsmith import traceable
 
 from agent.state import AgentState
 from agent.prompt.planner_prompt import PLANNER_PROMPT
-from agent.call_llm import llm
+from agent.call_llm import call_model
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
 from utils.metrics import record_stage
@@ -21,7 +21,7 @@ def build_chat_history(history):
 
 
 @traceable(name="planner_agent")
-def planner_agent(
+async def planner_agent(
     state: AgentState
 ):
 
@@ -52,11 +52,12 @@ def planner_agent(
     # ==========================================
 
     with record_stage("model_attempt", operation="general_planner"):
-        response = llm.invoke(
-            [
+        response = await call_model(
+            messages=[
                 ("system", prompt),
-                ("user", state.user_query)
-            ]
+                ("user", state.user_query),
+            ],
+            operation="general_planner",
         )
 
     content = message_content_to_text(response.content)

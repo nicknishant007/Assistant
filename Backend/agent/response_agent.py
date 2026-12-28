@@ -1,13 +1,13 @@
 from agent.prompt.response_prompt import (RESPONSE_PROMPT)
 from agent.state import AgentState
-from agent.call_llm import llm
+from agent.call_llm import call_model
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
 from utils.metrics import record_stage
 from langsmith import traceable
 
 @traceable(name="response_agent")
-def response_agent(
+async def response_agent(
     state: AgentState
 ) -> AgentState:
 
@@ -45,11 +45,12 @@ def response_agent(
     # ==========================================
 
     with record_stage("model_attempt", operation="response_agent"):
-        response = llm.invoke(
-            [
+        response = await call_model(
+            messages=[
                 ("system", prompt),
-                ("user", state.user_query)
-            ]
+                ("user", state.user_query),
+            ],
+            operation="response_agent",
         )
 
     # ==========================================

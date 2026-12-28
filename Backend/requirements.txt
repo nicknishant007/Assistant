@@ -25,3 +25,4 @@ mcp
 psycopg
 psutil
 asyncpg
+anyio
