@@ -1,53 +1,229 @@
 from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from pydantic_settings import (
+    BaseSettings,
+    SettingsConfigDict
+)
 
 
 class Settings(BaseSettings):
+
+    # ==========================================
+    # DATABASE CONFIGURATION
+    # ==========================================
+
     DATABASE_URL: str
-    ASYNC_DB_POOL_SIZE: int = Field(default=5, ge=1)
-    ASYNC_DB_MAX_OVERFLOW: int = Field(default=0, ge=0)
-    ASYNC_DB_POOL_TIMEOUT_SECONDS: float = Field(default=30, gt=0)
-    REDIS_MAX_CONNECTIONS: int = Field(default=100, ge=1)
-    REDIS_SOCKET_TIMEOUT_SECONDS: float = Field(default=2, gt=0) ## ge= greater than
-    CALENDAR_IO_MAX_CONCURRENCY: int = Field(default=16, ge=1) #gt = graeter than or eqaul
-    CALENDAR_HTTP_TIMEOUT_SECONDS: float = Field(default=15, gt=0)
-    LLM_MAX_CONCURRENCY: int = Field(default=20, ge=1)
+
+    ASYNC_DB_POOL_SIZE: int = Field(
+        default=5,
+        ge=1
+    )
+
+    ASYNC_DB_MAX_OVERFLOW: int = Field(
+        default=0,
+        ge=0
+    )
+
+    ASYNC_DB_POOL_TIMEOUT_SECONDS: float = Field(
+        default=30,
+        gt=0
+    )
+
+
+    # ==========================================
+    # REDIS CONFIGURATION
+    # ==========================================
+
+    REDIS_URL: str
+
+    REDIS_MAX_CONNECTIONS: int = Field(
+        default=100,
+        ge=1
+    )
+
+    REDIS_SOCKET_TIMEOUT_SECONDS: float = Field(
+        default=2,
+        gt=0
+    )
+
+
+    # ==========================================
+    # CALENDAR CONFIGURATION
+    # ==========================================
+
+    CALENDAR_IO_MAX_CONCURRENCY: int = Field(
+        default=16,
+        ge=1
+    )
+
+    CALENDAR_HTTP_TIMEOUT_SECONDS: float = Field(
+        default=15,
+        gt=0
+    )
+
+
+    # ==========================================
+    # LLM CONFIGURATION
+    # ==========================================
+
+    LLM_MAX_CONCURRENCY: int = Field(
+        default=20,
+        ge=1
+    )
+
+
+    # ==========================================
+    # JWT CONFIGURATION
+    # ==========================================
+
     JWT_SECRET_KEY: str
+
     JWT_ALGORITHM: str
+
     ACCESS_TOKEN_EXPIRE_MINUTES: int
+
+
+    # ==========================================
     # SPEECH TO TEXT CONFIGURATION
-    STT_MAX_CONCURRENCY: int = Field(default=1,ge=1)
-    STT_MODEL_SIZE: str = Field(default="base")
-    STT_DEVICE: str = Field(default="cpu")
-    STT_COMPUTE_TYPE: str = Field(default="int8")
-   #STT_NUM_WORKERS=4  #no of audio file processed parllely
-   #STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
-    STT_PREPARED_MAX_CONCURRENCY = 2
-    TTS_MAX_AUDIO_MB = 5
+    # ==========================================
+
+    STT_MAX_CONCURRENCY: int = Field(
+        default=1,
+        ge=1
+    )
+
+    # Maximum recordings undergoing preparation,
+    # waiting for inference or being transcribed.
+
+    STT_PREPARED_MAX_CONCURRENCY: int = Field(
+        default=2,
+        ge=1
+    )
+
+    STT_MODEL_SIZE: str = Field(
+        default="base"
+    )
+
+    STT_DEVICE: str = Field(
+        default="cpu"
+    )
+
+    STT_COMPUTE_TYPE: str = Field(
+        default="int8"
+    )
+
+    # Keep Whisper's default worker and CPU
+    # thread configuration until benchmarking.
+
+
+    # ==========================================
     # TEXT TO SPEECH CONFIGURATION
-    TTS_MAX_CONCURRENCY: int = Field(default=5,ge=1)
-    TTS_TIMEOUT_SECONDS: float = Field(default=30,gt=0)
-    TTS_VOICE: str = Field(default="en-US-AriaNeural")
+    # ==========================================
+
+    TTS_MAX_CONCURRENCY: int = Field(
+        default=5,
+        ge=1
+    )
+
+    TTS_TIMEOUT_SECONDS: float = Field(
+        default=30,
+        gt=0
+    )
+
+    TTS_VOICE: str = Field(
+        default="en-US-AriaNeural"
+    )
+
+    # Maximum generated MP3 size per response.
+
+    TTS_MAX_AUDIO_MB: int = Field(
+        default=5,
+        ge=1
+    )
+
+
+    # ==========================================
     # VOICE RESOURCE MANAGEMENT
-    VOICE_MAX_CONCURRENCY: int = Field(default=10,ge=1)
-    AUDIO_PROCESSING_MAX_CONCURRENCY: int = Field(default=2,ge=1)
-    VOICE_MAX_AUDIO_MB: int = Field(default=25,ge=1)
-    VOICE_MAX_DURATION_SECONDS: float = Field(default=120,gt=0)
-    VOICE_UPLOAD_TIMEOUT_SECONDS: float = Field(default=60,gt=0)
-    VOICE_UPLOAD_CHUNK_BYTES: int = Field(default=1024 * 1024,ge=4096)
+    # ==========================================
+
+    VOICE_MAX_CONCURRENCY: int = Field(
+        default=10,
+        ge=1
+    )
+
+    AUDIO_PROCESSING_MAX_CONCURRENCY: int = Field(
+        default=2,
+        ge=1
+    )
+
+    VOICE_MAX_AUDIO_MB: int = Field(
+        default=25,
+        ge=1
+    )
+
+    VOICE_MAX_DURATION_SECONDS: float = Field(
+        default=120,
+        gt=0,
+        allow_inf_nan=False
+    )
+
+    VOICE_UPLOAD_TIMEOUT_SECONDS: float = Field(
+        default=60,
+        gt=0
+    )
+
+
+    # ==========================================
+    # GOOGLE CONFIGURATION
+    # ==========================================
 
     GOOGLE_CLIENT_ID: str
+
     GOOGLE_CLIENT_SECRET: str
+
     GOOGLE_REDIRECT_URI: str
-    SESSION_SECRET_KEY: str
+
     GOOGLE_API_KEY: str
+
+
+    # ==========================================
+    # SESSION CONFIGURATION
+    # ==========================================
+
+    SESSION_SECRET_KEY: str
+
+
+    # ==========================================
+    # MISTRAL CONFIGURATION
+    # ==========================================
+
     MISTRAL_API_KEY: str
-    MISTRAL_MODEL: str="mistral-small-latest"
-    FRONTEND_URL:str ="http://localhost:3000"
-    REDIS_URL:str
+
+    MISTRAL_MODEL: str = "mistral-small-latest"
+
+
+    # ==========================================
+    # FRONTEND CONFIGURATION
+    # ==========================================
+
+    FRONTEND_URL: str = "http://localhost:3000"
+
+
+    # ==========================================
+    # NOTION CONFIGURATION
+    # ==========================================
+
     NOTION_MCP_CLIENT_ID: str
-    NOTION_MCP_CLIENT_SECRET: str |  None=None
+
+    NOTION_MCP_CLIENT_SECRET: str | None = None
+
     NOTION_REDIRECT_URI: str
+
+
+    # ==========================================
+    # ENVIRONMENT CONFIGURATION
+    # ==========================================
+
     model_config = SettingsConfigDict(
         env_file=".env",
         extra="ignore"
@@ -55,3 +231,8 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+
+#STT_NUM_WORKERS=4  #no of audio file processed parllely
+   #STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
