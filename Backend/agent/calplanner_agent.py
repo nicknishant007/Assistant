@@ -19,7 +19,7 @@ def build_chat_history(history):
     )
 
 
-@traceable(name="planner_agent")
+@traceable(name="cal_planner_agent")
 async def cal_planner_agent(
     state: AgentState
 ):
@@ -39,8 +39,8 @@ async def cal_planner_agent(
         )
     )
 
-    with record_stage("model_attempt", operation="calendar_planner"):
-       response = await call_model(
+    
+    response = await call_model(
             messages=[
                 ("system", prompt),
                 ("user", state.user_query),

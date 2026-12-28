@@ -63,8 +63,8 @@ async def notion_planner_agent(
     # CALL LLM
     # ==========================================
 
-    with record_stage("model_attempt", operation="notion_planner"):
-        response = await call_model(
+   
+    response = await call_model(
             messages=[
                 ("system", prompt),
                 ("user", state.user_query),

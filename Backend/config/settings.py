@@ -15,6 +15,18 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int
+    # SPEECH TO TEXT CONFIGURATION
+    STT_MAX_CONCURRENCY: int = Field(default=1,ge=1)
+    STT_MODEL_SIZE: str = Field(default="base")
+    STT_DEVICE: str = Field(default="cpu")
+    STT_COMPUTE_TYPE: str = Field(default="int8")
+   #STT_NUM_WORKERS=4
+   # STT_CPU_THREADs=1 
+    # TEXT TO SPEECH CONFIGURATION
+    TTS_MAX_CONCURRENCY: int = Field(default=5,ge=1)
+    TTS_TIMEOUT_SECONDS: float = Field(default=30,gt=0)
+    TTS_VOICE: str = Field(default="en-US-AriaNeural")
+
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
     GOOGLE_REDIRECT_URI: str

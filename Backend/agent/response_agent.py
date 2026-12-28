@@ -44,8 +44,8 @@ async def response_agent(
     # CALL LLM
     # ==========================================
 
-    with record_stage("model_attempt", operation="response_agent"):
-        response = await call_model(
+
+    response = await call_model(
             messages=[
                 ("system", prompt),
                 ("user", state.user_query),
