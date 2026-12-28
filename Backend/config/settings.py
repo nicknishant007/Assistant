@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     STT_MODEL_SIZE: str = Field(default="base")
     STT_DEVICE: str = Field(default="cpu")
     STT_COMPUTE_TYPE: str = Field(default="int8")
-   #STT_NUM_WORKERS=4
-   # STT_CPU_THREADs=1 
+   #STT_NUM_WORKERS=4  #no of audio file processed parllely
+   #STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
     # TEXT TO SPEECH CONFIGURATION
     TTS_MAX_CONCURRENCY: int = Field(default=5,ge=1)
     TTS_TIMEOUT_SECONDS: float = Field(default=30,gt=0)
@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     VOICE_MAX_DURATION_SECONDS: float = Field(default=120,gt=0)
     VOICE_UPLOAD_TIMEOUT_SECONDS: float = Field(default=60,gt=0)
     VOICE_UPLOAD_CHUNK_BYTES: int = Field(default=1024 * 1024,ge=4096)
-    
+
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
     GOOGLE_REDIRECT_URI: str

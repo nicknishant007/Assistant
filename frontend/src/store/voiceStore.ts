@@ -5,10 +5,20 @@ import {
   MAX_AUDIO_BYTES
 } from "@/lib/api/voice";
 
-import type { RecordingState } from "@/types";
+import {
+  ApiError
+} from "@/lib/api/client";
+
+import type {
+  RecordingState
+} from "@/types";
 
 import { useChatStore } from "./chatStore";
-import { useConversationStore } from "./conversationStore";
+
+import {
+  useConversationStore
+} from "./conversationStore";
+
 import { useAuthStore } from "./authStore";
 
 
@@ -48,14 +58,16 @@ interface VoiceState {
 
 
 // ==========================================
-// SHARED RECORDING RESOURCES
+// INTERNAL RECORDING RESOURCES
 // ==========================================
 
 let recorder: MediaRecorder | undefined;
 
 let ready: Blob | undefined;
 
-let timer: ReturnType<typeof setTimeout> | undefined;
+let timer:
+  | ReturnType<typeof setTimeout>
+  | undefined;
 
 let generation = 0;
 
@@ -82,15 +94,20 @@ function releaseRecorder() {
 
   recorder = undefined;
 
-  if (!active) return;
+  if (!active) {
+    return;
+  }
 
   active.ondataavailable = null;
+
   active.onstop = null;
+
   active.onerror = null;
 
   try {
 
     if (active.state !== "inactive") {
+
       active.stop();
     }
 
@@ -104,12 +121,14 @@ function releaseRecorder() {
 
 
 // ==========================================
-// STOP EXISTING AUDIO PLAYBACK
+// STOP CURRENT AUDIO PLAYBACK
 // ==========================================
 
 function stopPlayback() {
 
-  if (!player) return;
+  if (!player) {
+    return;
+  }
 
   player.pause();
 
@@ -122,7 +141,7 @@ function stopPlayback() {
 
 
 // ==========================================
-// PLAY ASSISTANT AUDIO
+// PLAY ASSISTANT AUDIO RESPONSE
 // ==========================================
 
 export function playReply(url: string) {
@@ -136,6 +155,7 @@ export function playReply(url: string) {
   const clearPlayer = () => {
 
     if (player === audio) {
+
       player = undefined;
     }
   };
@@ -147,6 +167,7 @@ export function playReply(url: string) {
   void audio.play().catch(() => {
 
     if (player === audio) {
+
       player = undefined;
     }
   });
@@ -154,15 +175,15 @@ export function playReply(url: string) {
 
 
 // ==========================================
-// CONVERT BASE64 RESPONSE INTO AUDIO URL
+// CONVERT BASE64 AUDIO TO BLOB URL
 // ==========================================
 
 function replyUrl(
   base64?: string
 ): string | undefined {
 
-  // TTS may fail while text generation succeeds.
   if (!base64?.trim()) {
+
     return undefined;
   }
 
@@ -174,6 +195,7 @@ function replyUrl(
     );
 
     if (!bytes.length) {
+
       return undefined;
     }
 
@@ -188,7 +210,9 @@ function replyUrl(
 
   } catch {
 
-    // Preserve the text response if audio is invalid.
+    // Preserve the text response even if
+    // audio decoding fails.
+
     return undefined;
   }
 }
@@ -209,7 +233,7 @@ export const useVoiceStore = create<VoiceState>(
 
 
     // ======================================
-    // CANCEL RECORDING
+    // CANCEL RECORDING OR REQUEST
     // ======================================
 
     cancelRecording: () => {
@@ -233,7 +257,7 @@ export const useVoiceStore = create<VoiceState>(
 
 
     // ======================================
-    // START RECORDING
+    // START MICROPHONE RECORDING
     // ======================================
 
     startRecording: async () => {
@@ -243,6 +267,7 @@ export const useVoiceStore = create<VoiceState>(
           get().recordingState
         )
       ) {
+
         return;
       }
 
@@ -258,10 +283,16 @@ export const useVoiceStore = create<VoiceState>(
       let stream: MediaStream | undefined;
 
 
-      // Handle recording failure.
+      // ==================================
+      // RECORDING FAILURE HANDLER
+      // ==================================
+
       const fail = (message: string) => {
 
-        if (generation !== current) return;
+        if (generation !== current) {
+
+          return;
+        }
 
         get().cancelRecording();
 
@@ -275,14 +306,16 @@ export const useVoiceStore = create<VoiceState>(
       try {
 
         // Request microphone access.
+
         stream = await navigator.mediaDevices
           .getUserMedia({
             audio: true
           });
 
 
-        // Recording was cancelled while waiting
+        // User cancelled while waiting
         // for microphone permission.
+
         if (current !== generation) {
 
           stream.getTracks().forEach(
@@ -293,7 +326,8 @@ export const useVoiceStore = create<VoiceState>(
         }
 
 
-        // Create recorder.
+        // Create browser audio recorder.
+
         const active = new MediaRecorder(stream);
 
         recorder = active;
@@ -304,7 +338,7 @@ export const useVoiceStore = create<VoiceState>(
 
 
         // ==================================
-        // RECEIVE AUDIO CHUNKS
+        // COLLECT AUDIO CHUNKS
         // ==================================
 
         active.ondataavailable = (event) => {
@@ -313,13 +347,12 @@ export const useVoiceStore = create<VoiceState>(
             current !== generation ||
             !event.data.size
           ) {
+
             return;
           }
 
           bytes += event.data.size;
 
-
-          // Maximum recording size.
           if (bytes > MAX_AUDIO_BYTES) {
 
             fail(
@@ -334,7 +367,7 @@ export const useVoiceStore = create<VoiceState>(
 
 
         // ==================================
-        // RECORDING ERROR
+        // HANDLE RECORDING ERRORS
         // ==================================
 
         active.onerror = () => {
@@ -346,12 +379,15 @@ export const useVoiceStore = create<VoiceState>(
 
 
         // ==================================
-        // RECORDING COMPLETED
+        // FINALIZE RECORDING
         // ==================================
 
         active.onstop = () => {
 
-          if (current !== generation) return;
+          if (current !== generation) {
+
+            return;
+          }
 
           const blob = new Blob(
             chunks,
@@ -363,10 +399,8 @@ export const useVoiceStore = create<VoiceState>(
             }
           );
 
-          // Release chunk references.
           chunks.length = 0;
 
-          // Release microphone resources.
           releaseRecorder();
 
           if (!blob.size) {
@@ -379,13 +413,14 @@ export const useVoiceStore = create<VoiceState>(
           ready = blob;
 
           set({
-            recordingState: "ready"
+            recordingState: "ready",
+            error: null
           });
         };
 
 
         // ==================================
-        // START RECORDING IN CHUNKS
+        // START CHUNK COLLECTION
         // ==================================
 
         active.start(1000);
@@ -436,6 +471,7 @@ export const useVoiceStore = create<VoiceState>(
         get().recordingState !== "ready" ||
         !ready
       ) {
+
         return;
       }
 
@@ -448,9 +484,11 @@ export const useVoiceStore = create<VoiceState>(
         controller
       };
 
+      // Keep the recording locally until
+      // the backend request finishes.
+
       const blob = ready;
 
-      // Remove shared reference.
       ready = undefined;
 
       set({
@@ -461,6 +499,10 @@ export const useVoiceStore = create<VoiceState>(
 
       try {
 
+        // ==================================
+        // SEND AUDIO REQUEST
+        // ==================================
+
         const reply = await voiceApi.send(
           blob,
           id,
@@ -468,23 +510,29 @@ export const useVoiceStore = create<VoiceState>(
         );
 
 
-        // Ignore stale responses.
+        // Ignore cancelled or outdated requests.
+
         if (current !== generation) {
+
           return;
         }
 
 
-        // Decode audio only when available.
+        // ==================================
+        // PREPARE RESPONSE AUDIO
+        // ==================================
+
         const url = replyUrl(
           reply.audio_base64
         );
 
-
-        // Get chat store.
         const chat = useChatStore.getState();
 
 
-        // Store user's transcription.
+        // ==================================
+        // APPEND USER TRANSCRIPTION
+        // ==================================
+
         chat.appendMessage(
           reply.conversation_id,
           "user",
@@ -492,7 +540,10 @@ export const useVoiceStore = create<VoiceState>(
         );
 
 
-        // Store assistant response.
+        // ==================================
+        // APPEND ASSISTANT RESPONSE
+        // ==================================
+
         chat.appendMessage(
           reply.conversation_id,
           "assistant",
@@ -501,32 +552,40 @@ export const useVoiceStore = create<VoiceState>(
         );
 
 
-        // Update conversation sidebar.
+        // ==================================
+        // UPDATE CONVERSATION STORE
+        // ==================================
+
         useConversationStore
           .getState()
           .upsertLocal({
-
             id: reply.conversation_id,
-
             title: reply.user_message.slice(
               0,
               50
             ),
-
             updatedAt: new Date().toISOString()
           });
 
 
-        // Play audio if available.
+        // ==================================
+        // PLAY RESPONSE AUDIO
+        // ==================================
+
         if (url && !sending?.muted) {
 
           playReply(url);
         }
 
 
+        // ==================================
+        // RESET RECORDING STATE
+        // ==================================
+
         set({
           recordingState: "idle",
-          startedAt: 0
+          startedAt: 0,
+          error: null
         });
 
         return reply.conversation_id;
@@ -534,18 +593,57 @@ export const useVoiceStore = create<VoiceState>(
 
       } catch (err) {
 
-        if (generation === current) {
+        // Ignore cancelled or outdated requests.
+
+        if (generation !== current) {
+
+          return;
+        }
+
+
+        // ==================================
+        // BACKEND CAPACITY EXCEEDED
+        // ==================================
+
+        // Restore the recording only when
+        // admission was explicitly rejected.
+
+        if (
+          err instanceof ApiError &&
+          err.status === 503 &&
+          err.code === "VOICE_CAPACITY_EXCEEDED" &&
+          sending?.controller === controller &&
+          !sending.muted
+        ) {
+
+          ready = blob;
 
           set({
-
-            recordingState: "error",
-
+            recordingState: "ready",
+            startedAt: 0,
             error:
-              err instanceof Error
-                ? err.message
-                : "Voice request failed."
+              "Voice service is busy. Recording retained. Please retry."
           });
+
+          return;
         }
+
+
+        // ==================================
+        // OTHER REQUEST FAILURES
+        // ==================================
+
+        // Avoid replaying requests that might
+        // have already executed agent actions.
+
+        set({
+          recordingState: "error",
+          startedAt: 0,
+          error:
+            err instanceof Error
+              ? err.message
+              : "Voice request failed."
+        });
 
 
       } finally {
@@ -553,6 +651,7 @@ export const useVoiceStore = create<VoiceState>(
         if (
           sending?.controller === controller
         ) {
+
           sending = undefined;
         }
       }
@@ -575,21 +674,22 @@ export async function stopAndSend(
     !active ||
     active.state !== "recording"
   ) {
+
     return;
   }
 
   const current = generation;
 
 
-  // Wait for the final audio chunk before sending.
+  // Wait for the final audio chunk
+  // before sending the recording.
+
   const done = new Promise<void>((resolve) => {
 
     const unsubscribe = useVoiceStore.subscribe(
       (state) => {
 
-        if (
-          state.recordingState !== "recording"
-        ) {
+        if (state.recordingState !== "recording") {
 
           unsubscribe();
 
@@ -648,11 +748,14 @@ function discardVoiceConversation(
 }
 
 
+// ==========================================
+// LISTEN FOR CONVERSATION REMOVAL
+// ==========================================
+
 if (typeof window !== "undefined") {
 
   window.addEventListener(
     "nuroflow:conversation-removed",
-
     (event) => {
 
       const id = (
@@ -669,7 +772,7 @@ if (typeof window !== "undefined") {
 
 
 // ==========================================
-// RELEASE UNUSED AUDIO OBJECT URLS
+// RELEASE UNUSED AUDIO BLOB URLS
 // ==========================================
 
 useChatStore.subscribe((next, previous) => {
@@ -678,21 +781,27 @@ useChatStore.subscribe((next, previous) => {
 
   const after = next.messagesByConversation;
 
-  if (before === after) return;
+  if (before === after) {
+
+    return;
+  }
 
   for (const id of Object.keys(before)) {
 
     if (before[id] === after[id]) {
+
       continue;
     }
 
     for (const { audioUrl } of before[id] ?? []) {
 
       if (!audioUrl?.startsWith("blob:")) {
+
         continue;
       }
 
       // Keep URL if another message still uses it.
+
       if (
         Object.values(after).some(
           (rows) => rows.some(
@@ -700,6 +809,7 @@ useChatStore.subscribe((next, previous) => {
           )
         )
       ) {
+
         continue;
       }
 
@@ -715,7 +825,7 @@ useChatStore.subscribe((next, previous) => {
 
 
 // ==========================================
-// LOGOUT AND USER CHANGE CLEANUP
+// USER LOGOUT AND ACCOUNT CHANGE CLEANUP
 // ==========================================
 
 useAuthStore.subscribe((next, previous) => {
@@ -736,11 +846,8 @@ useAuthStore.subscribe((next, previous) => {
     stopPlayback();
 
     useChatStore.setState({
-
       messagesByConversation: {},
-
       isAssistantTyping: false,
-
       error: null
     });
   }

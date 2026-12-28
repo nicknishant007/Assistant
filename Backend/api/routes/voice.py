@@ -16,15 +16,13 @@ from fastapi import (
     File,
     Form,
     HTTPException,
+    Request,
     UploadFile
 )
 
 from config.settings import settings
 
-from dependencies.auth import (
-    UserIdentity,
-    get_async_current_user
-)
+from dependencies.auth import UserIdentity
 
 from services.chat_service import chat_service
 
@@ -40,7 +38,8 @@ from services.tts_service import (
 
 from services.voice_capacity import (
     VoiceCapacityRoute,
-    get_audio_processing_limiter
+    get_audio_processing_limiter,
+    get_voice_current_user
 )
 
 from utils.audio_validation import (
@@ -87,7 +86,7 @@ MAX_AUDIO_DURATION_SECONDS = (
 
 
 # ==========================================
-# AUDIO ENCODING
+# AUDIO BASE64 ENCODING
 # ==========================================
 
 def _encode_audio(
@@ -102,7 +101,7 @@ def _encode_audio(
 
 
 # ==========================================
-# TEMPORARY FILE CLEANUP
+# SYNCHRONOUS TEMPORARY FILE CLEANUP
 # ==========================================
 
 def _cleanup_file(
@@ -110,6 +109,7 @@ def _cleanup_file(
 ) -> None:
 
     if not path:
+
         return
 
     try:
@@ -130,7 +130,7 @@ def _cleanup_file(
 
 
 # ==========================================
-# NON-BLOCKING FILE CLEANUP
+# ASYNCHRONOUS TEMPORARY FILE CLEANUP
 # ==========================================
 
 async def _async_cleanup_file(
@@ -138,6 +138,7 @@ async def _async_cleanup_file(
 ) -> None:
 
     if not path:
+
         return
 
     with anyio.CancelScope(shield=True):
@@ -145,7 +146,8 @@ async def _async_cleanup_file(
         await anyio.to_thread.run_sync(
             _cleanup_file,
             path,
-            limiter=get_audio_processing_limiter()
+            limiter=get_audio_processing_limiter(),
+            abandon_on_cancel=False
         )
 
 
@@ -155,48 +157,56 @@ async def _async_cleanup_file(
 
 @router.post("")
 async def voice_chat(
+    request: Request,
     file: UploadFile = File(...),
     conversation_id: str | None = Form(None),
     current_user: UserIdentity = Depends(
-        get_async_current_user
+        get_voice_current_user
     ),
 ):
 
     request_started = perf_counter()
 
+    # Upload has already been measured
+    # inside VoiceCapacityRoute.
+
+    upload_ms = request.state.voice_upload_ms
+
     temp_audio = None
+
     temp_audio_path = None
+
     audio_path = None
 
     audio_limiter = get_audio_processing_limiter()
 
+
     try:
 
         # ==================================
-        # STEP 1: CREATE TEMPORARY FILE
+        # STEP 1: CREATE TEMPORARY AUDIO FILE
         # ==================================
 
         temp_audio = await anyio.to_thread.run_sync(
-
             partial(
                 tempfile.NamedTemporaryFile,
                 delete=False,
                 suffix=".wav"
             ),
-
-            limiter=audio_limiter
+            limiter=audio_limiter,
+            abandon_on_cancel=False
         )
 
         temp_audio_path = temp_audio.name
 
 
         # ==================================
-        # STEP 2: COPY AUDIO
+        # STEP 2: COPY UPLOADED AUDIO
         # ==================================
 
-        upload_started = perf_counter()
+        copy_started = perf_counter()
 
-        with record_stage("audio_upload"):
+        with record_stage("audio_file_copy"):
 
             try:
 
@@ -217,18 +227,22 @@ async def voice_chat(
                 ) from None
 
 
+        # Close temporary file before decoding.
+
         await anyio.to_thread.run_sync(
             temp_audio.close,
-            limiter=audio_limiter
+            limiter=audio_limiter,
+            abandon_on_cancel=False
         )
 
 
-        # Release the original FastAPI upload early.
+        # Release original uploaded file.
+
         await file.close()
 
 
-        upload_ms = (
-            perf_counter() - upload_started
+        copy_ms = (
+            perf_counter() - copy_started
         ) * 1000
 
 
@@ -241,15 +255,16 @@ async def voice_chat(
 
 
         # ==================================
-        # STEP 3: CONTROLLED AUDIO VALIDATION
+        # STEP 3: AUDIO VALIDATION
         # ==================================
+
+        validation_started = perf_counter()
 
         with record_stage("audio_validation"):
 
             try:
 
                 await anyio.to_thread.run_sync(
-
                     partial(
                         get_decoded_audio_duration,
                         temp_audio_path,
@@ -257,9 +272,7 @@ async def voice_chat(
                             MAX_AUDIO_DURATION_SECONDS
                         )
                     ),
-
                     limiter=audio_limiter,
-
                     abandon_on_cancel=False
                 )
 
@@ -278,8 +291,13 @@ async def voice_chat(
                 ) from None
 
 
+        validation_ms = (
+            perf_counter() - validation_started
+        ) * 1000
+
+
         # ==================================
-        # STEP 4: SPEECH TO TEXT
+        # STEP 4: ASYNC SPEECH TO TEXT
         # ==================================
 
         stt_started = perf_counter()
@@ -316,7 +334,8 @@ async def voice_chat(
             )
 
 
-        # Release input audio before agent execution.
+        # Input audio is no longer required.
+
         await _async_cleanup_file(
             temp_audio_path
         )
@@ -343,7 +362,7 @@ async def voice_chat(
 
 
         # ==================================
-        # STEP 6: TEXT TO SPEECH
+        # STEP 6: ASYNC TEXT TO SPEECH
         # ==================================
 
         tts_started = perf_counter()
@@ -363,6 +382,10 @@ async def voice_chat(
             TTSProcessingError
         ) as exc:
 
+            # Agent execution has already completed.
+            # Preserve the text response without
+            # repeating the agent workflow.
+
             logger.warning(
                 "voice_tts_fallback error_type=%s",
                 type(exc).__name__
@@ -375,7 +398,7 @@ async def voice_chat(
 
 
         # ==================================
-        # STEP 7: CONTROLLED AUDIO ENCODING
+        # STEP 7: AUDIO BASE64 ENCODING
         # ==================================
 
         if audio_path:
@@ -397,6 +420,9 @@ async def voice_chat(
 
             except OSError as exc:
 
+                # Preserve text even if audio
+                # encoding fails.
+
                 logger.warning(
                     "voice_encode_failed error_type=%s",
                     type(exc).__name__
@@ -409,17 +435,20 @@ async def voice_chat(
 
 
         # ==================================
-        # STEP 8: PERFORMANCE MONITORING
+        # STEP 8: PERFORMANCE METRICS
         # ==================================
 
         handler_ms = (
             perf_counter() - request_started
         ) * 1000
 
+
         logger.info(
             "voice_stage_timings "
             "request_id=%s "
             "upload_ms=%.0f "
+            "copy_ms=%.0f "
+            "validation_ms=%.0f "
             "stt_ms=%.0f "
             "agent_ms=%.0f "
             "tts_ms=%.0f "
@@ -427,6 +456,8 @@ async def voice_chat(
             "handler_ms=%.0f",
             current_request_id(),
             upload_ms,
+            copy_ms,
+            validation_ms,
             stt_ms,
             agent_ms,
             tts_ms,
@@ -455,6 +486,9 @@ async def voice_chat(
 
         with anyio.CancelScope(shield=True):
 
+            # Close temporary input file if
+            # an exception occurred while copying.
+
             if (
                 temp_audio is not None
                 and not temp_audio.closed
@@ -464,7 +498,8 @@ async def voice_chat(
 
                     await anyio.to_thread.run_sync(
                         temp_audio.close,
-                        limiter=audio_limiter
+                        limiter=audio_limiter,
+                        abandon_on_cancel=False
                     )
 
                 except OSError as exc:
@@ -476,14 +511,21 @@ async def voice_chat(
                     )
 
 
+            # Remove temporary input audio.
+
             await _async_cleanup_file(
                 temp_audio_path
             )
+
+
+            # Remove temporary TTS audio.
 
             await _async_cleanup_file(
                 audio_path
             )
 
+
+            # Close original uploaded file.
 
             try:
 

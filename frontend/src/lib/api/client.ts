@@ -2,13 +2,21 @@ import axios from "axios";
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+
+  code?: string;
+
+  constructor(
+    status: number,
+    message: string,
+    code?: string
+  ) {
     super(message);
+
     this.status = status;
+    this.code = code;
     this.name = "ApiError";
   }
 }
-
 const baseURL = process.env.NEXT_PUBLIC_API_BASE_URL;
 
 if (!baseURL && typeof window !== "undefined") {
@@ -29,13 +37,25 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.response.use(
   (response) => response,
+
   (error) => {
-    const status = error?.response?.status ?? 0;
+    const status =
+      error?.response?.status ?? 0;
+
     const message =
       error?.response?.data?.detail ??
       error?.message ??
       "Something went wrong talking to NuroFlow's backend.";
 
-    return Promise.reject(new ApiError(status, message));
+    const code =
+      error?.response?.data?.code;
+
+    return Promise.reject(
+      new ApiError(
+        status,
+        message,
+        code
+      )
+    );
   }
 );

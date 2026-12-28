@@ -3,15 +3,27 @@ from __future__ import annotations
 import logging
 
 from collections.abc import Callable
+from time import perf_counter
 
 import anyio
 
 from fastapi import HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from starlette.formparsers import MultiPartException
 
 from config.settings import settings
+
+from dependencies.auth import (
+    UserIdentity,
+    get_async_current_user,
+)
+
+from utils.metrics import (
+    current_request_id,
+    record_stage,
+)
 
 
 logger = logging.getLogger("nuroflow.metrics")
@@ -65,6 +77,30 @@ def get_audio_processing_limiter() -> anyio.CapacityLimiter:
 
 
 # ==========================================
+# REUSE AUTHENTICATED USER
+# ==========================================
+
+async def get_voice_current_user(
+    request: Request
+) -> UserIdentity:
+
+    user = getattr(
+        request.state,
+        "voice_user",
+        None
+    )
+
+    if not isinstance(user, UserIdentity):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated."
+        )
+
+    return user
+
+
+# ==========================================
 # CONTROLLED VOICE REQUEST
 # ==========================================
 
@@ -74,7 +110,6 @@ class LimitedVoiceRequest(Request):
 
         received_bytes = 0
 
-        # Allow 1 MiB extra for multipart metadata.
         max_request_bytes = (
             settings.VOICE_MAX_AUDIO_MB + 1
         ) * 1024 * 1024
@@ -155,7 +190,7 @@ class VoiceCapacityRoute(APIRoute):
 
 
             # ==================================
-            # CHECK REQUEST CONTENT TYPE
+            # STEP 1: CHECK CONTENT TYPE
             # ==================================
 
             content_type = request.headers.get(
@@ -177,7 +212,7 @@ class VoiceCapacityRoute(APIRoute):
 
 
             # ==================================
-            # EARLY CONTENT LENGTH CHECK
+            # STEP 2: CHECK CONTENT LENGTH
             # ==================================
 
             content_length = request.headers.get(
@@ -191,6 +226,7 @@ class VoiceCapacityRoute(APIRoute):
                     request_size = int(content_length)
 
                     if request_size < 0:
+
                         raise ValueError
 
                 except ValueError:
@@ -209,7 +245,25 @@ class VoiceCapacityRoute(APIRoute):
 
 
             # ==================================
-            # VOICE ADMISSION CONTROL
+            # STEP 3: AUTHENTICATE BEFORE UPLOAD
+            # ==================================
+
+            access_token = request.cookies.get(
+                "access_token"
+            )
+
+            with record_stage("voice_authentication"):
+
+                current_user = await get_async_current_user(
+                    access_token=access_token
+                )
+
+            # Store authenticated identity for this request.
+            request.state.voice_user = current_user
+
+
+            # ==================================
+            # STEP 4: VOICE ADMISSION CONTROL
             # ==================================
 
             try:
@@ -220,25 +274,30 @@ class VoiceCapacityRoute(APIRoute):
 
                 logger.warning(
                     "voice_capacity_exceeded "
-                    "active=%s maximum=%s",
+                    "request_id=%s active=%s maximum=%s",
+                    current_request_id(),
                     limiter.borrowed_tokens,
                     limiter.total_tokens
                 )
 
-                raise HTTPException(
+                return JSONResponse(
                     status_code=503,
-                    detail=(
-                        "Voice service is busy. "
-                        "Please try again later."
-                    )
-                ) from None
+                    content={
+                        "code": "VOICE_CAPACITY_EXCEEDED",
+                        "detail": (
+                            "Voice service is busy. "
+                            "Please try again later."
+                        )
+                    }
+                )
 
 
             try:
 
                 logger.info(
                     "voice_request_admitted "
-                    "active=%s maximum=%s",
+                    "request_id=%s active=%s maximum=%s",
+                    current_request_id(),
                     limiter.borrowed_tokens,
                     limiter.total_tokens
                 )
@@ -250,14 +309,30 @@ class VoiceCapacityRoute(APIRoute):
 
                 try:
 
-                    # Accept one audio file and at most
-                    # one optional conversation_id field.
-                    await limited_request.form(
-                        max_files=1,
-                        max_fields=1
-                    )
+                    # ==================================
+                    # STEP 5: MEASURE MULTIPART UPLOAD
+                    # ==================================
 
-                    # FastAPI reuses the parsed form.
+                    upload_started = perf_counter()
+
+                    with record_stage("audio_upload"):
+
+                        await limited_request.form(
+                            max_files=1,
+                            max_fields=1
+                        )
+
+                    upload_ms = (
+                        perf_counter() - upload_started
+                    ) * 1000
+
+                    request.state.voice_upload_ms = upload_ms
+
+
+                    # ==================================
+                    # STEP 6: EXECUTE VOICE ENDPOINT
+                    # ==================================
+
                     return await original_route_handler(
                         limited_request
                     )
@@ -310,13 +385,13 @@ class VoiceCapacityRoute(APIRoute):
 
             finally:
 
-                # Release voice capacity even if
-                # validation or execution fails.
+                # Always release voice capacity.
                 limiter.release()
 
                 logger.info(
                     "voice_capacity_released "
-                    "active=%s maximum=%s",
+                    "request_id=%s active=%s maximum=%s",
+                    current_request_id(),
                     limiter.borrowed_tokens,
                     limiter.total_tokens
                 )

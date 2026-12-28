@@ -29,6 +29,10 @@ import {
 } from "@/components/ui/IconButton";
 
 
+// ==========================================
+// VOICE RECORDER COMPONENT
+// ==========================================
+
 export function VoiceRecorder({
   conversationId,
   onSent
@@ -46,15 +50,14 @@ export function VoiceRecorder({
     error
   } = useVoiceStore();
 
-
   const [elapsed, setElapsed] = useState(0);
 
   const view = useRef(0);
 
 
-  // ========================================
-  // CLEANUP ON NAVIGATION
-  // ========================================
+  // ==========================================
+  // CONVERSATION AND PAGE CLEANUP
+  // ==========================================
 
   useEffect(() => {
 
@@ -72,8 +75,6 @@ export function VoiceRecorder({
 
       } else {
 
-        // The backend may already have executed
-        // a Calendar or Notion operation.
         mutePendingReply();
       }
     };
@@ -96,9 +97,9 @@ export function VoiceRecorder({
   }, [conversationId]);
 
 
-  // ========================================
+  // ==========================================
   // RECORDING TIMER
-  // ========================================
+  // ==========================================
 
   useEffect(() => {
 
@@ -127,9 +128,9 @@ export function VoiceRecorder({
   }, [startedAt, recordingState]);
 
 
-  // ========================================
-  // SUBMIT AUDIO
-  // ========================================
+  // ==========================================
+  // SUBMIT OR RETRY RECORDING
+  // ==========================================
 
   async function submit() {
 
@@ -141,6 +142,9 @@ export function VoiceRecorder({
       recordingState === "ready"
         ? await send(id)
         : await stopAndSend(id);
+
+    // Avoid switching conversations if the user
+    // navigated away during processing.
 
     if (
       result &&
@@ -156,31 +160,28 @@ export function VoiceRecorder({
   }
 
 
-  // ========================================
+  // ==========================================
   // IDLE STATE
-  // ========================================
+  // ==========================================
 
   if (recordingState === "idle") {
 
     return (
-
       <IconButton
         type="button"
         aria-label="Start voice recording"
         tone="mint"
         onClick={startRecording}
       >
-
         <Mic size={18} />
-
       </IconButton>
     );
   }
 
 
-  // ========================================
-  // RECORDING AND READY STATE
-  // ========================================
+  // ==========================================
+  // RECORDING OR READY STATE
+  // ==========================================
 
   if (
     recordingState === "recording" ||
@@ -190,7 +191,6 @@ export function VoiceRecorder({
     const ready = recordingState === "ready";
 
     return (
-
       <div
         className="
           flex items-center gap-2
@@ -205,7 +205,7 @@ export function VoiceRecorder({
         {!ready && (
 
           <div
-            className="flex items-end gap-0.5"
+            className="flex items-center gap-0.5"
             aria-hidden
           >
 
@@ -226,15 +226,16 @@ export function VoiceRecorder({
             ))}
 
           </div>
+
         )}
 
 
-        {/* Remaining recording time */}
+        {/* Recording duration or retry message */}
 
-        <span>
+        <span role="status">
 
           {ready
-            ? "Recording stopped"
+            ? error ?? "Recording stopped"
             : `${Math.max(
                 0,
                 RECORD_SECONDS - elapsed
@@ -243,7 +244,7 @@ export function VoiceRecorder({
         </span>
 
 
-        {/* Cancel recording */}
+        {/* Discard recording */}
 
         <button
           type="button"
@@ -257,23 +258,26 @@ export function VoiceRecorder({
         </button>
 
 
-        {/* Stop or send recording */}
+        {/* Stop, send or retry recording */}
 
         <button
           type="button"
           aria-label={
             ready
-              ? "Send recording"
+              ? error
+                ? "Retry voice recording"
+                : "Send recording"
               : "Stop and send recording"
           }
           onClick={submit}
-          className="text-ink"
+          className="text-ink font-medium"
         >
 
           {ready
-            ? "Send"
-            : <Square size={16} />
-          }
+            ? error
+              ? "Retry"
+              : "Send"
+            : <Square size={16} />}
 
         </button>
 
@@ -282,9 +286,9 @@ export function VoiceRecorder({
   }
 
 
-  // ========================================
-  // MICROPHONE AND PROCESSING STATE
-  // ========================================
+  // ==========================================
+  // STARTING OR PROCESSING STATE
+  // ==========================================
 
   if (
     recordingState === "starting" ||
@@ -292,7 +296,6 @@ export function VoiceRecorder({
   ) {
 
     return (
-
       <div
         role="status"
         className="
@@ -330,12 +333,11 @@ export function VoiceRecorder({
   }
 
 
-  // ========================================
+  // ==========================================
   // ERROR STATE
-  // ========================================
+  // ==========================================
 
   return (
-
     <div
       role="alert"
       className="
