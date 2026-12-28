@@ -26,7 +26,14 @@ class Settings(BaseSettings):
     TTS_MAX_CONCURRENCY: int = Field(default=5,ge=1)
     TTS_TIMEOUT_SECONDS: float = Field(default=30,gt=0)
     TTS_VOICE: str = Field(default="en-US-AriaNeural")
-
+    # VOICE RESOURCE MANAGEMENT
+    VOICE_MAX_CONCURRENCY: int = Field(default=10,ge=1)
+    AUDIO_PROCESSING_MAX_CONCURRENCY: int = Field(default=2,ge=1)
+    VOICE_MAX_AUDIO_MB: int = Field(default=25,ge=1)
+    VOICE_MAX_DURATION_SECONDS: float = Field(default=120,gt=0)
+    VOICE_UPLOAD_TIMEOUT_SECONDS: float = Field(default=60,gt=0)
+    VOICE_UPLOAD_CHUNK_BYTES: int = Field(default=1024 * 1024,ge=4096)
+    
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
     GOOGLE_REDIRECT_URI: str
