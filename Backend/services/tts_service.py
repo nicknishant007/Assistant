@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import logging
-import os
-import tempfile
+
+from contextlib import aclosing
 
 import anyio
 import edge_tts
 
 from config.settings import settings
+
 from utils.metrics import record_stage
 
 
@@ -47,39 +48,23 @@ def _get_tts_limiter() -> anyio.CapacityLimiter:
 
 
 # ==========================================
-# TEMPORARY AUDIO CLEANUP
+# MAXIMUM GENERATED AUDIO SIZE
 # ==========================================
 
-def _cleanup_audio_file(
-    audio_path: str | None
-) -> None:
-
-    if not audio_path:
-        return
-
-    try:
-
-        os.remove(audio_path)
-
-    except FileNotFoundError:
-
-        pass
-
-    except OSError as exc:
-
-        logger.warning(
-            "tts_temp_file_cleanup_failed error_type=%s",
-            type(exc).__name__
-        )
+MAX_TTS_AUDIO_BYTES = (
+    settings.TTS_MAX_AUDIO_MB
+    * 1024
+    * 1024
+)
 
 
 # ==========================================
-# TEXT TO SPEECH
+# IN-MEMORY TEXT TO SPEECH
 # ==========================================
 
 async def text_to_speech(
     text: str
-) -> str:
+) -> bytearray:
 
     if not text or not text.strip():
 
@@ -89,24 +74,25 @@ async def text_to_speech(
 
     limiter = _get_tts_limiter()
 
-    audio_path = None
 
-    # Wait for available TTS capacity.
+    # ======================================
+    # WAIT FOR AVAILABLE TTS CAPACITY
+    # ======================================
+
     with record_stage("tts_queue_wait"):
 
         await limiter.acquire()
 
+
     try:
 
-        # Create a unique temporary audio file.
-        with tempfile.NamedTemporaryFile(
-            suffix=".mp3",
-            delete=False
-        ) as temp_file:
+        audio_buffer = bytearray()
 
-            audio_path = temp_file.name
 
-        # Execute speech synthesis.
+        # ==================================
+        # GENERATE AUDIO IN MEMORY
+        # ==================================
+
         with record_stage("tts_work"):
 
             with anyio.fail_after(
@@ -118,15 +104,61 @@ async def text_to_speech(
                     voice=settings.TTS_VOICE
                 )
 
-                await communicate.save(
-                    audio_path
+
+                async with aclosing(
+                    communicate.stream()
+                ) as stream:
+
+                    async for chunk in stream:
+
+                        # Ignore word boundaries
+                        # and other metadata.
+
+                        if chunk["type"] != "audio":
+
+                            continue
+
+                        audio_chunk = chunk.get("data")
+
+                        if not audio_chunk:
+
+                            continue
+
+
+                        # Prevent excessive memory use.
+
+                        if (
+                            len(audio_buffer)
+                            + len(audio_chunk)
+                            > MAX_TTS_AUDIO_BYTES
+                        ):
+
+                            raise TTSProcessingError(
+                                "Generated audio exceeds the size limit."
+                            )
+
+
+                        # Append audio directly.
+
+                        audio_buffer.extend(
+                            audio_chunk
+                        )
+
+
+            if not audio_buffer:
+
+                raise TTSProcessingError(
+                    "No audio was generated."
                 )
 
-        return audio_path
+
+        # Return existing buffer without creating
+        # an additional complete bytes copy.
+
+        return audio_buffer
+
 
     except TimeoutError:
-
-        _cleanup_audio_file(audio_path)
 
         logger.warning(
             "tts_execution_timeout"
@@ -136,9 +168,17 @@ async def text_to_speech(
             "Speech synthesis timed out."
         ) from None
 
-    except Exception as exc:
 
-        _cleanup_audio_file(audio_path)
+    except TTSProcessingError:
+
+        logger.warning(
+            "tts_output_invalid"
+        )
+
+        raise
+
+
+    except Exception as exc:
 
         logger.error(
             "tts_execution_failed error_type=%s",
@@ -149,12 +189,6 @@ async def text_to_speech(
             "Speech synthesis failed."
         ) from None
 
-    except BaseException:
-
-        # Clean up on cancellation as well.
-        _cleanup_audio_file(audio_path)
-
-        raise
 
     finally:
 

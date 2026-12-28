@@ -1,9 +1,15 @@
 from __future__ import annotations
+
 import logging
 import threading
+
 import anyio
+import numpy as np
+
 from faster_whisper import WhisperModel
+
 from config.settings import settings
+
 from utils.metrics import record_stage
 
 
@@ -20,11 +26,19 @@ _model_lock = threading.Lock()
 
 
 # ==========================================
-# SHARED STT CAPACITY LIMITER
+# SHARED CAPACITY LIMITERS
 # ==========================================
 
 _stt_limiter: anyio.CapacityLimiter | None = None
 
+_prepared_audio_limiter: (
+    anyio.CapacityLimiter | None
+) = None
+
+
+# ==========================================
+# WHISPER INFERENCE LIMITER
+# ==========================================
 
 def _get_stt_limiter() -> anyio.CapacityLimiter:
 
@@ -37,6 +51,25 @@ def _get_stt_limiter() -> anyio.CapacityLimiter:
         )
 
     return _stt_limiter
+
+
+# ==========================================
+# PREPARED AUDIO MEMORY LIMITER
+# ==========================================
+
+def get_prepared_audio_limiter() -> anyio.CapacityLimiter:
+
+    global _prepared_audio_limiter
+
+    if _prepared_audio_limiter is None:
+
+        _prepared_audio_limiter = (
+            anyio.CapacityLimiter(
+                settings.STT_PREPARED_MAX_CONCURRENCY
+            )
+        )
+
+    return _prepared_audio_limiter
 
 
 # ==========================================
@@ -62,7 +95,8 @@ def get_model() -> WhisperModel:
                     )
 
                 logger.info(
-                    "stt_model_initialized model=%s device=%s",
+                    "stt_model_initialized "
+                    "model=%s device=%s",
                     settings.STT_MODEL_SIZE,
                     settings.STT_DEVICE
                 )
@@ -75,7 +109,7 @@ def get_model() -> WhisperModel:
 # ==========================================
 
 def speech_to_text(
-    audio_path: str
+    audio: np.ndarray
 ) -> str:
 
     model = get_model()
@@ -83,8 +117,11 @@ def speech_to_text(
     with record_stage("stt_inference"):
 
         segments, _ = model.transcribe(
-            audio_path
+            audio
         )
+
+        # Iterate through all segments inside
+        # the worker thread.
 
         text = " ".join(
             segment.text.strip()
@@ -99,29 +136,34 @@ def speech_to_text(
 # ==========================================
 
 async def async_speech_to_text(
-    audio_path: str
+    audio: np.ndarray
 ) -> str:
 
     limiter = _get_stt_limiter()
 
-    # Wait for available inference capacity.
+
+    # Measure waiting time for Whisper capacity.
+
     with record_stage("stt_queue_wait"):
 
         await limiter.acquire()
 
+
     try:
 
-        # Run the complete Whisper operation
-        # outside the event-loop thread.
+        # Run complete inference outside
+        # the event-loop thread.
+
         with record_stage("stt_work"):
 
             result = await anyio.to_thread.run_sync(
                 speech_to_text,
-                audio_path,
+                audio,
                 abandon_on_cancel=False
             )
 
         return result
+
 
     finally:
 

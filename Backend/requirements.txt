@@ -26,3 +26,5 @@ psycopg
 psutil
 asyncpg
 anyio
+numpy
+av

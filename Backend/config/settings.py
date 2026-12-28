@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     STT_COMPUTE_TYPE: str = Field(default="int8")
    #STT_NUM_WORKERS=4  #no of audio file processed parllely
    #STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
+    STT_PREPARED_MAX_CONCURRENCY = 2
+    TTS_MAX_AUDIO_MB = 5
     # TEXT TO SPEECH CONFIGURATION
     TTS_MAX_CONCURRENCY: int = Field(default=5,ge=1)
     TTS_TIMEOUT_SECONDS: float = Field(default=30,gt=0)
