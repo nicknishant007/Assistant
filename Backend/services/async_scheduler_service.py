@@ -146,6 +146,12 @@ async def reschedule_event(
     )
 
 
-async def delete_task(user_id: str, event_id: str):
-    await delete_event(user_id=user_id, event_id=event_id)
-    return {"success": True, "message": "Event deleted successfully"}
+async def delete_task(
+    user_id: str,
+    event_id: str
+):
+
+    return await delete_event(
+        user_id=user_id,
+        event_id=event_id
+    )

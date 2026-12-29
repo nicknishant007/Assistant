@@ -72,6 +72,52 @@ class Settings(BaseSettings):
     )
 
 
+    # Maximum execution time for one attempt.
+
+    LLM_ATTEMPT_TIMEOUT_SECONDS: float = Field(
+        default=15,
+        gt=0,
+        allow_inf_nan=False
+    )
+
+
+    # Includes the initial attempt.
+
+    LLM_MAX_ATTEMPTS: int = Field(
+        default=3,
+        ge=1,
+        le=5
+    )
+
+
+    # Initial exponential backoff delay.
+
+    LLM_RETRY_BASE_SECONDS: float = Field(
+        default=1,
+        gt=0,
+        allow_inf_nan=False
+    )
+
+
+    # Maximum locally calculated retry delay.
+
+    LLM_RETRY_MAX_SECONDS: float = Field(
+        default=8,
+        gt=0,
+        allow_inf_nan=False
+    )
+
+
+    # Do not wait longer than this for a
+    # provider-requested retry delay.
+
+    LLM_RETRY_AFTER_LIMIT_SECONDS: float = Field(
+        default=15,
+        gt=0,
+        allow_inf_nan=False
+    )
+
+
     # ==========================================
     # JWT CONFIGURATION
     # ==========================================

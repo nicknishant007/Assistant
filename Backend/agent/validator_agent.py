@@ -1,90 +1,122 @@
 from agent.state import AgentState
+
 from langsmith import traceable
 
 
-# ==================================================
+# ==========================================
+# READ-ONLY TOOLS
+# ==========================================
+
+# Only these tools are eligible for automatic
+# workflow replanning after validation failure.
+
+READ_ONLY_TOOLS = {
+
+    # Calendar read operations
+
+    "get_events",
+    "find_event_by_title",
+    "find_free_slots",
+    "choose_best_slot",
+    "find_next_available_day",
+
+    # Notion read operations
+
+    "notion_get_tool_access",
+    "notion_search",
+    "notion_fetch",
+    "notion_query_data_source",
+    "notion_get_comments",
+}
+
+
+# ==========================================
 # MUTATION TOOLS
-# ==================================================
+# ==========================================
 
 MUTATION_TOOLS = {
-    # Calendar
+
+    # Calendar mutations
+
     "schedule_task_auto",
     "schedule_task_fixed_time",
     "reschedule_event",
     "delete_task",
 
-    # Notion
+    # Notion mutations
+
     "notion_create_pages",
     "notion_update_page",
     "notion_create_comment",
 }
 
 
-# ==================================================
-# KNOWN MUTATION OUTPUT REQUIREMENTS
-# ==================================================
-#
-# Only add requirements when the tool contract
-# is known and stable.
-#
-# Notion tools are intentionally not forced into
-# a particular output structure here because the
-# MCP result can contain content / structured data
-# depending on the tool.
-#
-# Generic failure detection below handles them.
-# ==================================================
+# ==========================================
+# REQUIRED MUTATION RESULT FIELDS
+# ==========================================
 
 MUTATION_REQUIRED_FIELDS = {
 
-    # Calendar
-    "schedule_task_auto": ["event"],
-    "schedule_task_fixed_time": ["event"],
-    "reschedule_event": ["event"],
-    "delete_task": ["event_id"],
+    "schedule_task_auto": [
+        "event"
+    ],
+
+    "schedule_task_fixed_time": [
+        "event"
+    ],
+
+    "reschedule_event": [
+        "event"
+    ],
+
+    "delete_task": [
+        "event_id"
+    ],
 }
 
 
-# ==================================================
-# FAILURE DETECTION
-# ==================================================
+# ==========================================
+# CHECK TOOL RESULT FOR FAILURE
+# ==========================================
 
-def result_has_failed(result):
+def result_has_failed(result) -> bool:
 
     if result is None:
+
         return True
 
     if isinstance(result, dict):
 
-        # Common application-level failure
         if result.get("success") is False:
+
             return True
 
-        # MCP-style error result
         if result.get("is_error") is True:
+
             return True
 
-        # Generic error field
         if result.get("error"):
+
             return True
 
-        # Generic status failure
         status = result.get("status")
 
         if isinstance(status, str):
+
             if status.lower() in {
                 "failed",
                 "failure",
                 "error",
             }:
+
                 return True
 
     return False
 
 
-# ==================================================
-# REQUIRED FIELD VALIDATION
-# ==================================================
+# ==========================================
+# VALIDATE REQUIRED RESULT FIELDS
+# ==========================================
 
 def validate_required_fields(
     result,
@@ -118,9 +150,9 @@ def validate_required_fields(
     return True, None
 
 
-# ==================================================
-# VALIDATOR
-# ==================================================
+# ==========================================
+# VALIDATOR AGENT
+# ==========================================
 
 @traceable(name="validator")
 def validator_agent(
@@ -136,9 +168,10 @@ def validator_agent(
 
     workflow = state.workflow
 
-    # ==================================================
-    # NO WORKFLOW
-    # ==================================================
+
+    # ======================================
+    # STEP 1: VALIDATE WORKFLOW EXISTENCE
+    # ======================================
 
     if not workflow:
 
@@ -151,45 +184,44 @@ def validator_agent(
 
         state.validation_result = validation_result
 
-        state.error = (
-            validation_result["message"]
-        )
+        state.error = validation_result["message"]
 
-        # Let the response agent explain the issue.
         state.next_step = "response"
+
         state.next_agent = "response"
 
         return state
 
-    # ==================================================
-    # VALIDATE EVERY STEP
-    # ==================================================
+
+    # ======================================
+    # STEP 2: VALIDATE EACH WORKFLOW STEP
+    # ======================================
 
     for step in workflow:
 
         step_id = step.get("id")
+
         tool_name = step.get("tool")
 
-        # ----------------------------------------------
-        # INVALID WORKFLOW STEP
-        # ----------------------------------------------
+
+        # Check workflow structure.
 
         if not step_id or not tool_name:
 
-            validation_result = {
+            validation_result.update({
                 "success": False,
-                "validated_steps": [],
                 "failed_step": step_id,
                 "message": (
                     "Workflow contains an invalid step."
                 )
-            }
+            })
 
             break
 
-        # ----------------------------------------------
-        # CHECK EXECUTOR STATUS
-        # ----------------------------------------------
+
+        # ==================================
+        # CHECK EXECUTION STATUS
+        # ==================================
 
         step_status = state.step_status.get(
             step_id
@@ -197,21 +229,20 @@ def validator_agent(
 
         if step_status == "failed":
 
-            validation_result = {
+            validation_result.update({
                 "success": False,
-                "validated_steps": [],
                 "failed_step": step_id,
                 "message": (
-                    f"Execution failed for "
-                    f"{step_id}."
+                    f"Execution failed for {step_id}."
                 )
-            }
+            })
 
             break
 
-        # ----------------------------------------------
-        # GET RESULT
-        # ----------------------------------------------
+
+        # ==================================
+        # CHECK RESULT EXISTENCE
+        # ==================================
 
         result = state.step_results.get(
             step_id
@@ -219,38 +250,38 @@ def validator_agent(
 
         if result is None:
 
-            validation_result = {
+            validation_result.update({
                 "success": False,
-                "validated_steps": [],
                 "failed_step": step_id,
                 "message": (
                     f"No result found for {step_id}"
                 )
-            }
+            })
 
             break
 
-        # ----------------------------------------------
-        # GENERIC FAILURE CHECK
-        # ----------------------------------------------
+
+        # ==================================
+        # CHECK TOOL FAILURE
+        # ==================================
 
         if result_has_failed(result):
 
-            validation_result = {
+            validation_result.update({
                 "success": False,
-                "validated_steps": [],
                 "failed_step": step_id,
                 "message": (
                     f"Tool execution failed for "
                     f"{tool_name}"
                 )
-            }
+            })
 
             break
 
-        # ----------------------------------------------
-        # MUTATION VALIDATION
-        # ----------------------------------------------
+
+        # ==================================
+        # VALIDATE MUTATION RESULTS
+        # ==================================
 
         if tool_name in MUTATION_TOOLS:
 
@@ -271,71 +302,105 @@ def validator_agent(
 
                 if not valid:
 
-                    validation_result = {
+                    validation_result.update({
                         "success": False,
-                        "validated_steps": [],
                         "failed_step": step_id,
                         "message": (
-                            f"{tool_name}: "
-                            f"{message}"
+                            f"{tool_name}: {message}"
                         )
-                    }
+                    })
 
                     break
 
-        # ----------------------------------------------
-        # STEP VALIDATED
-        # ----------------------------------------------
+
+        # ==================================
+        # PRESERVE VALIDATED STEPS
+        # ==================================
 
         validation_result[
             "validated_steps"
         ].append(step_id)
 
-    # ==================================================
-    # SAVE VALIDATION RESULT
-    # ==================================================
 
     state.validation_result = validation_result
 
-    # ==================================================
-    # VALIDATION SUCCESS
-    # ==================================================
+
+    # ======================================
+    # STEP 3: SUCCESSFUL VALIDATION
+    # ======================================
 
     if validation_result["success"]:
 
         state.error = None
 
         state.next_step = "response"
+
         state.next_agent = "response"
 
         return state
 
-    # ==================================================
-    # VALIDATION FAILURE
-    # ==================================================
 
-    state.error = (
-        validation_result["message"]
+    # ======================================
+    # STEP 4: VALIDATION FAILURE
+    # ======================================
+
+    state.error = validation_result["message"]
+
+
+    # ======================================
+    # STEP 5: CHECK REPLAN SAFETY
+    # ======================================
+
+    # Automatically replan only if every tool
+    # belongs to the read-only allowlist.
+
+    can_replan = all(
+        step.get("tool") in READ_ONLY_TOOLS
+        for step in workflow
     )
 
-    # ----------------------------------------------
-    # RETRY / REPLAN
-    # ----------------------------------------------
+
+    # ======================================
+    # STEP 6: PREVENT UNSAFE REPLANNING
+    # ======================================
+
+    if not can_replan:
+
+        state.final_response = (
+            "I couldn't verify the whole request. "
+            "Some changes may already have been made. "
+            "Please check the affected items before "
+            "trying again."
+        )
+
+        state.next_step = "END"
+
+        state.next_agent = "END"
+
+        return state
+
+
+    # ======================================
+    # STEP 7: READ-ONLY WORKFLOW RETRY
+    # ======================================
 
     state.retry_count += 1
 
     if state.retry_count < state.max_retries:
 
         state.next_step = "planner"
+
         state.next_agent = "planner"
 
         return state
 
-    # ----------------------------------------------
-    # MAX RETRIES REACHED
-    # ----------------------------------------------
+
+    # ======================================
+    # STEP 8: MAXIMUM RETRIES REACHED
+    # ======================================
 
     state.next_step = "response"
+
     state.next_agent = "response"
 
     return state

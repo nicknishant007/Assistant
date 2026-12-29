@@ -21,6 +21,12 @@ from api.routes.conversations import router as conversations_router
 from api.routes.profile import router as profile_router
 from api.routes.preferences import router as preferences_router
 from api.routes.notion import router as notion_router
+from agent.call_llm import (
+    LLMExecutionError,
+    LLMTimeoutError,
+    LLMRateLimitError,
+    LLMUnavailableError
+)
 load_dotenv()
 
 @asynccontextmanager
@@ -39,6 +45,90 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 ) 
+# ==========================================
+# LLM EXCEPTION HANDLER
+# ==========================================
+
+@app.exception_handler(LLMExecutionError)
+async def llm_exception_handler(
+    request: Request,
+    exc: LLMExecutionError
+):
+
+    request_id = getattr(
+        request.state,
+        "request_id",
+        "-"
+    )
+
+
+    if isinstance(exc, LLMTimeoutError):
+
+        status_code = 504
+
+        error_code = "LLM_TIMEOUT"
+
+        message = (
+            "The AI service took too long to respond."
+        )
+
+
+    elif isinstance(exc, LLMRateLimitError):
+
+        status_code = 503
+
+        error_code = "LLM_RATE_LIMITED"
+
+        message = (
+            "The AI service is currently busy."
+        )
+
+
+    elif isinstance(exc, LLMUnavailableError):
+
+        status_code = 503
+
+        error_code = "LLM_UNAVAILABLE"
+
+        message = (
+            "The AI service is temporarily unavailable."
+        )
+
+
+    else:
+
+        status_code = 502
+
+        error_code = "LLM_EXECUTION_FAILED"
+
+        message = (
+            "The AI service could not complete the request."
+        )
+
+
+    logger.error(
+        "llm_request_failed "
+        "request_id=%s "
+        "error_code=%s "
+        "error_type=%s",
+        request_id,
+        error_code,
+        type(exc).__name__
+    )
+
+
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "code": error_code,
+            "detail": (
+                f"{message} "
+                "Some actions may already have completed. "
+                "Check before repeating the request."
+            ),
+            "request_id": request_id
+        }
+    )
 logger = logging.getLogger("nuroflow.metrics")
 
 
@@ -80,11 +170,32 @@ async def add_request_id(request: Request, call_next):
         reset_request_id(context_token)
 
 @app.exception_handler(Exception)
-async def unhandled_exception_handler(request: Request, exc: Exception):
-    traceback.print_exc()
+async def unhandled_exception_handler(
+    request: Request,
+    exc: Exception
+):
+
+    request_id = getattr(
+        request.state,
+        "request_id",
+        "-"
+    )
+
+    logger.error(
+        "unhandled_exception "
+        "request_id=%s "
+        "error_type=%s",
+        request_id,
+        type(exc).__name__
+    )
+
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Internal server error: {str(exc)}"}
+        content={
+            "code": "INTERNAL_SERVER_ERROR",
+            "detail": "An unexpected server error occurred.",
+            "request_id": request_id
+        }
     )
 app.add_middleware(
     SessionMiddleware,
