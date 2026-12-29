@@ -1,18 +1,31 @@
 from tools.caltool_registry import TOOLS
 from agent.state import AgentState
 from utils.metrics import record_stage
-from agent.validator_agent import result_has_failed
+
+from agent.validator_agent import (
+    result_has_failed,
+    MUTATION_REQUIRED_FIELDS,
+    validate_required_fields,
+)
+
 from langsmith import traceable
+
+
+# ============================================================
+# RESOLVE WORKFLOW PLACEHOLDERS
+# ============================================================
 
 def resolve(value, step_results):
 
     if isinstance(value, dict):
+
         return {
             k: resolve(v, step_results)
             for k, v in value.items()
         }
 
     if isinstance(value, list):
+
         return [
             resolve(v, step_results)
             for v in value
@@ -35,6 +48,10 @@ def resolve(value, step_results):
 
     return value
 
+
+# ============================================================
+# CALENDAR EXECUTOR
+# ============================================================
 
 @traceable(name="executor_agent")
 async def cal_executor_agent(
@@ -66,6 +83,10 @@ async def cal_executor_agent(
         state.next_agent = "validator"
 
         return state
+
+    # --------------------------------------------------
+    # CURRENT WORKFLOW STEP
+    # --------------------------------------------------
 
     current_step = workflow[
         state.current_workflow_step
@@ -129,6 +150,10 @@ async def cal_executor_agent(
 
         return state
 
+    # --------------------------------------------------
+    # GET EXECUTABLE FUNCTION
+    # --------------------------------------------------
+
     tool = tool_meta.get(
         "function"
     )
@@ -154,7 +179,11 @@ async def cal_executor_agent(
 
     try:
 
-        with record_stage("tool_attempt", operation=tool_name):
+        with record_stage(
+            "tool_attempt",
+            operation=tool_name
+        ):
+
             result = await tool(
                 user_id=state.user_id,
                 **resolved_params
@@ -174,7 +203,7 @@ async def cal_executor_agent(
         return state
 
     # --------------------------------------------------
-    # SAVE RESULT
+    # SAVE TOOL RESULT
     # --------------------------------------------------
 
     state.step_results[
@@ -182,13 +211,14 @@ async def cal_executor_agent(
     ] = result
 
     # --------------------------------------------------
-    # DETECT EXPLICIT TOOL FAILURE
+    # DETECT TOOL FAILURE
     # --------------------------------------------------
 
-    if (
-        isinstance(result, dict)
-        and result_has_failed(result)
-    ):
+    if result_has_failed(result):
+
+        state.error = (
+            f"Tool execution failed for {tool_name}"
+        )
 
         state.step_status[
             step_id
@@ -200,12 +230,43 @@ async def cal_executor_agent(
         return state
 
     # --------------------------------------------------
+    # VALIDATE REQUIRED MUTATION RESULT FIELDS
+    # --------------------------------------------------
+
+    required_fields = MUTATION_REQUIRED_FIELDS.get(
+        tool_name
+    )
+
+    if required_fields:
+
+        valid, message = validate_required_fields(
+            result,
+            required_fields
+        )
+
+        if not valid:
+
+            state.error = (
+                f"{tool_name}: {message}"
+            )
+
+            state.step_status[
+                step_id
+            ] = "failed"
+
+            state.next_step = "validator"
+            state.next_agent = "validator"
+
+            return state
+
+    # --------------------------------------------------
     # MARK SUCCESSFUL EXECUTION
     # --------------------------------------------------
 
     state.step_status[
         step_id
     ] = "completed"
+
     # --------------------------------------------------
     # ADVANCE WORKFLOW
     # --------------------------------------------------

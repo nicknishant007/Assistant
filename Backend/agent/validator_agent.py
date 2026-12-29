@@ -425,13 +425,27 @@ def validator_agent(
 
     if state.retry_count < state.max_retries:
 
-        state.next_step = "planner"
+        # Clear previous execution data.
+        state.step_results = {}
+        state.step_status = {}
 
+        # Reset workflow execution.
+        state.current_workflow_step = 0
+        state.workflow = []
+        state.plan = None
+
+        # Reset current tool information.
+        state.selected_tool = None
+        state.tool_input = None
+        state.tool_output = None
+
+        state.error = None
+
+        # Preserve existing routing.
+        state.next_step = "planner"
         state.next_agent = "planner"
 
         return state
-
-
     # ======================================
     # STEP 8: MAXIMUM RETRIES REACHED
     # ======================================

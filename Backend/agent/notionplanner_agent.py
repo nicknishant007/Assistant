@@ -4,8 +4,12 @@ from zoneinfo import ZoneInfo
 from langsmith import traceable
 from agent.state import AgentState
 from agent.prompt.notionplanner_prompt import NOTIONPLANNER_PROMPT
-from tools.notiontool_registry import get_tool_descriptions
-from agent.call_llm import call_model
+from tools.notiontool_registry import (
+    TOOLS,
+    get_tool_descriptions,
+)
+from call_llm import call_model
+from agent.utils.workflow_validation import check_plan
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
 from utils.metrics import record_stage
@@ -102,6 +106,8 @@ async def notion_planner_agent(
     try:
 
         result = json.loads(content)
+        check_plan(result,TOOLS
+        )
 
     except Exception as e:
 
