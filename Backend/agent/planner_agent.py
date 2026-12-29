@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from langsmith import traceable
-
+from agent.utils.workflow_validation import check_plan
 from agent.state import AgentState
 from agent.prompt.planner_prompt import PLANNER_PROMPT
 from agent.call_llm import call_model
@@ -85,6 +85,7 @@ async def planner_agent(
     try:
 
         result = json.loads(content)
+        check_plan(result)
 
     except Exception as e:
 

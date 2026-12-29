@@ -1,6 +1,7 @@
 from tools.caltool_registry import TOOLS
 from agent.state import AgentState
 from utils.metrics import record_stage
+from agent.validator_agent import result_has_failed
 from langsmith import traceable
 
 def resolve(value, step_results):
@@ -180,10 +181,31 @@ async def cal_executor_agent(
         step_id
     ] = result
 
+    # --------------------------------------------------
+    # DETECT EXPLICIT TOOL FAILURE
+    # --------------------------------------------------
+
+    if (
+        isinstance(result, dict)
+        and result_has_failed(result)
+    ):
+
+        state.step_status[
+            step_id
+        ] = "failed"
+
+        state.next_step = "validator"
+        state.next_agent = "validator"
+
+        return state
+
+    # --------------------------------------------------
+    # MARK SUCCESSFUL EXECUTION
+    # --------------------------------------------------
+
     state.step_status[
         step_id
     ] = "completed"
-
     # --------------------------------------------------
     # ADVANCE WORKFLOW
     # --------------------------------------------------

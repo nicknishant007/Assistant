@@ -1,10 +1,13 @@
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
-
+from tools.caltool_registry import (
+    TOOLS,
+    get_tool_descriptions,
+)
+from agent.utils.workflow_validation import check_plan
 from agent.state import AgentState
 from agent.prompt.calplanner_prompt import CALPLANNER_PROMPT
-from tools.caltool_registry import get_tool_descriptions
 from agent.call_llm import call_model
 from agent.utils.messages import append_message
 from agent.utils.llm_content import message_content_to_text
@@ -62,6 +65,7 @@ async def cal_planner_agent(
     try:
 
         result = json.loads(content)
+        check_plan(result,TOOLS)
 
     except Exception as e:
 

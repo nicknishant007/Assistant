@@ -346,6 +346,43 @@ def validator_agent(
 
     state.error = validation_result["message"]
 
+    # ======================================
+    # PRESERVE PREVIOUS WORKFLOW HISTORY
+    # ======================================
+
+    state.plan_history = [
+        *state.plan_history,
+        {
+            "attempt": state.retry_count + 1,
+            "planner": state.selected_planner,
+
+            "workflow": [
+                {
+                    "id": step.get("id"),
+                    "tool": step.get("tool"),
+
+                    "parameter_names": list(
+                        step.get("params", {})
+                    ),
+
+                    "status": state.step_status.get(
+                        step.get("id"),
+                        "pending"
+                    ),
+                }
+                for step in workflow
+            ],
+
+            "failed_step": validation_result[
+                "failed_step"
+            ],
+
+            "message": validation_result[
+                "message"
+            ],
+        }
+    ]
+
 
     # ======================================
     # STEP 5: CHECK REPLAN SAFETY

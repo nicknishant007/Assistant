@@ -2,6 +2,7 @@ import json
 import re
 from tools.notiontool_registry import TOOLS
 from agent.state import AgentState
+from agent.validator_agent import result_has_failed
 from utils.metrics import record_stage
 from langsmith import traceable
 
@@ -288,6 +289,36 @@ async def notion_executor_agent(
     # --------------------------------------------------------
     # SAVE RESULT
     # --------------------------------------------------------
+
+    state.step_results[
+        step_id
+    ] = result
+
+    # --------------------------------------------------------
+    # DETECT EXPLICIT TOOL FAILURE
+    # --------------------------------------------------------
+
+    if (
+        isinstance(result, dict)
+        and result_has_failed(result)
+    ):
+
+        state.step_status[
+            step_id
+        ] = "failed"
+
+        state.next_step = "validator"
+        state.next_agent = "validator"
+
+        return state
+
+    # --------------------------------------------------------
+    # MARK SUCCESSFUL EXECUTION
+    # --------------------------------------------------------
+
+    state.step_status[
+        step_id
+    ] = "completed"
         # --------------------------------------------------------
     # NORMALIZE CURRENT RESULT
     # --------------------------------------------------------
