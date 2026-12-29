@@ -1,11 +1,11 @@
 import json
 import re
+
 from tools.notiontool_registry import TOOLS
 from agent.state import AgentState
 from agent.validator_agent import result_has_failed
 from utils.metrics import record_stage
 from langsmith import traceable
-
 
 
 # ============================================================
@@ -128,6 +128,7 @@ async def notion_executor_agent(
 ) -> AgentState:
 
     workflow = state.workflow
+
     # --------------------------------------------------------
     # NORMALIZE PREVIOUS STEP RESULTS
     # --------------------------------------------------------
@@ -139,12 +140,14 @@ async def notion_executor_agent(
         if isinstance(step_result, str):
 
             try:
+
                 state.step_results[step_key] = json.loads(
                     step_result
                 )
 
             except json.JSONDecodeError:
                 pass
+
     # --------------------------------------------------------
     # NO WORKFLOW
     # --------------------------------------------------------
@@ -201,6 +204,7 @@ async def notion_executor_agent(
         )
 
     except Exception as e:
+
         state.error = (
             f"Parameter resolution failed: {str(e)}"
         )
@@ -262,12 +266,16 @@ async def notion_executor_agent(
         return state
 
     # --------------------------------------------------------
-    # EXECUTE TOOL
+    # EXECUTE NOTION MCP TOOL
     # --------------------------------------------------------
 
     try:
 
-        with record_stage("tool_attempt", operation=tool_name):
+        with record_stage(
+            "tool_attempt",
+            operation=tool_name
+        ):
+
             result = await tool(
                 user_id=state.user_id,
                 **resolved_params,
@@ -287,7 +295,22 @@ async def notion_executor_agent(
         return state
 
     # --------------------------------------------------------
-    # SAVE RESULT
+    # NORMALIZE CURRENT MCP RESULT
+    # --------------------------------------------------------
+
+    if isinstance(result, str):
+
+        try:
+
+            result = json.loads(result)
+
+        except json.JSONDecodeError:
+
+            # Preserve legitimate plain-text MCP responses.
+            pass
+
+    # --------------------------------------------------------
+    # SAVE NORMALIZED RESULT
     # --------------------------------------------------------
 
     state.step_results[
@@ -298,9 +321,9 @@ async def notion_executor_agent(
     # DETECT EXPLICIT TOOL FAILURE
     # --------------------------------------------------------
 
-    if (
+    if result_has_failed(result) or (
         isinstance(result, dict)
-        and result_has_failed(result)
+        and result.get("isError") is True
     ):
 
         state.step_status[
@@ -316,25 +339,6 @@ async def notion_executor_agent(
     # MARK SUCCESSFUL EXECUTION
     # --------------------------------------------------------
 
-    state.step_status[
-        step_id
-    ] = "completed"
-        # --------------------------------------------------------
-    # NORMALIZE CURRENT RESULT
-    # --------------------------------------------------------
-
-    if isinstance(result, str):
-
-        try:
-            result = json.loads(result)
-
-        except json.JSONDecodeError:
-            pass
-
-    state.step_results[
-        step_id
-    ] = result
-    
     state.step_status[
         step_id
     ] = "completed"
