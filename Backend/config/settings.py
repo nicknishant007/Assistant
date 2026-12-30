@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str
 
     ASYNC_DB_POOL_SIZE: int = Field(
-        default=5,
+        default=75,
         ge=1
     )
 
@@ -281,4 +281,5 @@ settings = Settings()
 
 
 #STT_NUM_WORKERS=4  #no of audio file processed parllely
-   #STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
+#STT_CPU_THREADs=1  #see it work on same file but id we increase the no , they will parllely work on diffrent part of same audio file (reduce real latency)
+# Max thread that can run parllely depend on logical processors (suppose 10), u an build 100 thread but it will work cocurrently not parllely only 10 will run parllely

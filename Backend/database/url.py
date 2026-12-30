@@ -31,6 +31,7 @@ def async_database_config(database_url: str | URL) -> tuple[URL, dict[str, objec
         raise ValueError("Async database sessions require a PostgreSQL URL")
 
     query = dict(url.query)
+    query.pop("channel_binding",None)
     unsupported_options = _UNSUPPORTED_SSL_URL_OPTIONS.intersection(query)
     if unsupported_options:
         option_names = ", ".join(sorted(unsupported_options))
